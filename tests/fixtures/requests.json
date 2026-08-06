@@ -1,0 +1,87 @@
+{
+  "source": "KuGouMusicApi-1.6.0",
+  "clock_seconds": 1700000000,
+  "session": {
+    "token": "fixture-token",
+    "user_id": 42,
+    "dfid": "fixture-dfid",
+    "mid": "308741372901437977228425563242293240765",
+    "guid": "fixture-guid",
+    "dev": "FIXTUREDEV",
+    "mac": "02:00:00:00:00:00"
+  },
+  "standard": {
+    "server_now": {
+      "method": "POST",
+      "url": "https://gateway.kugou.com/v1/server_now?dfid=fixture-dfid&mid=308741372901437977228425563242293240765&uuid=-&appid=1005&clientver=20489&clienttime=1700000000&token=fixture-token&userid=42&plat=3&signature=539b8800711ba9694427c85d73786e51",
+      "body_utf8": "{\"token\":\"fixture-token\",\"userid\":42}",
+      "headers": {
+        "user-agent": "Android15-1070-11083-46-0-DiscoveryDRADProtocol-wifi",
+        "dfid": "fixture-dfid",
+        "clienttime": "1700000000",
+        "mid": "308741372901437977228425563242293240765",
+        "x-router": "usercenter.kugou.com"
+      }
+    },
+    "search": {
+      "method": "GET",
+      "url": "https://gateway.kugou.com/v3/search/song?dfid=fixture-dfid&mid=308741372901437977228425563242293240765&uuid=-&appid=1005&clientver=20489&clienttime=1700000000&token=fixture-token&userid=42&albumhide=0&iscorrection=1&keyword=%E6%B5%B7%E9%98%94+%E5%A4%A9%E7%A9%BA&nocollect=0&page=2&pagesize=20&platform=AndroidFilter&signature=49e09023c40ddbb2524812604a0cf44a",
+      "body_utf8": "",
+      "headers": {
+        "user-agent": "Android15-1070-11083-46-0-DiscoveryDRADProtocol-wifi",
+        "dfid": "fixture-dfid",
+        "clienttime": "1700000000",
+        "mid": "308741372901437977228425563242293240765",
+        "x-router": "complexsearch.kugou.com"
+      }
+    },
+    "lyric": {
+      "method": "GET",
+      "url": "https://lyrics.kugou.com/download?dfid=fixture-dfid&mid=308741372901437977228425563242293240765&uuid=-&appid=1005&clientver=20489&clienttime=1700000000&token=fixture-token&userid=42&ver=1&client=android&id=fixture-id&accesskey=fixture-access-key&fmt=krc&charset=utf8&signature=7308f8e8d0497c51a865ba4c396a61ad",
+      "body_utf8": "",
+      "headers": {
+        "user-agent": "Android15-1070-11083-46-0-DiscoveryDRADProtocol-wifi",
+        "dfid": "fixture-dfid",
+        "clienttime": "1700000000",
+        "mid": "308741372901437977228425563242293240765"
+      }
+    }
+  },
+  "lite": {
+    "server_now": {
+      "method": "POST",
+      "url": "https://gateway.kugou.com/v1/server_now?dfid=fixture-dfid&mid=308741372901437977228425563242293240765&uuid=-&appid=3116&clientver=11440&clienttime=1700000000&token=fixture-token&userid=42&plat=3&signature=78e6f407ab4e445bf2c34e7b44417f1a",
+      "body_utf8": "{\"token\":\"fixture-token\",\"userid\":42}",
+      "headers": {
+        "user-agent": "Android15-1070-11083-46-0-DiscoveryDRADProtocol-wifi",
+        "dfid": "fixture-dfid",
+        "clienttime": "1700000000",
+        "mid": "308741372901437977228425563242293240765",
+        "x-router": "usercenter.kugou.com"
+      }
+    },
+    "search": {
+      "method": "GET",
+      "url": "https://gateway.kugou.com/v3/search/song?dfid=fixture-dfid&mid=308741372901437977228425563242293240765&uuid=-&appid=3116&clientver=11440&clienttime=1700000000&token=fixture-token&userid=42&albumhide=0&iscorrection=1&keyword=%E6%B5%B7%E9%98%94+%E5%A4%A9%E7%A9%BA&nocollect=0&page=2&pagesize=20&platform=AndroidFilter&signature=9ca84e603ba9556ddaed7c6ab1bc13ac",
+      "body_utf8": "",
+      "headers": {
+        "user-agent": "Android15-1070-11083-46-0-DiscoveryDRADProtocol-wifi",
+        "dfid": "fixture-dfid",
+        "clienttime": "1700000000",
+        "mid": "308741372901437977228425563242293240765",
+        "x-router": "complexsearch.kugou.com"
+      }
+    },
+    "lyric": {
+      "method": "GET",
+      "url": "https://lyrics.kugou.com/download?dfid=fixture-dfid&mid=308741372901437977228425563242293240765&uuid=-&appid=3116&clientver=11440&clienttime=1700000000&token=fixture-token&userid=42&ver=1&client=android&id=fixture-id&accesskey=fixture-access-key&fmt=krc&charset=utf8&signature=27bedd763ebea96f3b46c2c8c14224c5",
+      "body_utf8": "",
+      "headers": {
+        "user-agent": "Android15-1070-11083-46-0-DiscoveryDRADProtocol-wifi",
+        "dfid": "fixture-dfid",
+        "clienttime": "1700000000",
+        "mid": "308741372901437977228425563242293240765"
+      }
+    }
+  }
+}

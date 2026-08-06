@@ -8,6 +8,24 @@ pub enum Platform {
     Lite,
 }
 
+impl Platform {
+    #[must_use]
+    pub const fn app_id(self) -> u32 {
+        match self {
+            Self::Standard => 1005,
+            Self::Lite => 3116,
+        }
+    }
+
+    #[must_use]
+    pub const fn client_version(self) -> u32 {
+        match self {
+            Self::Standard => 20489,
+            Self::Lite => 11440,
+        }
+    }
+}
+
 /// Per-client configuration. No setting is read from process-global state.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ClientConfig {

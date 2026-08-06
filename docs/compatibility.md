@@ -23,5 +23,24 @@ device, or production service data.
 
 ## Endpoints
 
-No network endpoint is claimed as supported yet. See
-[`endpoint-inventory.md`](endpoint-inventory.md) for the migration inventory.
+| Endpoint | Prepared request parity | Response handling | Live tested | Status |
+|---|---:|---:|---:|---|
+| `server_now` | standard + lite | JSON/errors/cookies | no | parity-tested |
+| `search` | standard + lite | JSON/errors/cookies | no | parity-tested |
+| `lyric` | standard + lite | base64 LRC and KRC | no | parity-tested |
+
+These endpoints have offline parity coverage but have not yet passed a live or
+mobile-platform integration test. See [`endpoint-inventory.md`](endpoint-inventory.md)
+for the remaining migration inventory.
+
+## Bindings
+
+| Binding | Status | Verification |
+|---|---|---|
+| Rust API | implemented | workspace tests |
+| C ABI | implemented for client/call/cancel/free | Linux C compiler harness |
+| Flutter/Dart | not implemented | none |
+| Swift/Kotlin/Python | not implemented | none |
+
+The C ABI has not yet been loaded on Windows, Android, or iOS, so those targets
+are not claimed as tested.

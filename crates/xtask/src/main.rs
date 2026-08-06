@@ -135,17 +135,25 @@ fn render(endpoints: &[Endpoint]) -> String {
     for endpoint in endpoints {
         writeln!(
             output,
-            "| `{}` | `{}` | {} | {} | {} | {} | unreviewed |",
+            "| `{}` | `{}` | {} | {} | {} | {} | {} |",
             endpoint.name,
             escape_cell(&endpoint.declared),
             endpoint.method,
             endpoint.signature,
             endpoint.binary,
-            endpoint.dependencies
+            endpoint.dependencies,
+            endpoint_status(&endpoint.name)
         )
         .expect("writing to a String cannot fail");
     }
     output
+}
+
+fn endpoint_status(name: &str) -> &'static str {
+    match name {
+        "server_now" | "search" | "lyric" => "parity-tested",
+        _ => "unreviewed",
+    }
 }
 
 #[cfg(test)]

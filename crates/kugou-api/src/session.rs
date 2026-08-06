@@ -2,12 +2,22 @@ use std::{collections::BTreeMap, fmt};
 
 use serde::{Deserialize, Serialize};
 
+use crate::{
+    Error,
+    protocol::{
+        crypto::md5_hex,
+        device::{RandomSource, random_alphanumeric, random_uuid_v4},
+        mid,
+    },
+};
+
 /// Serializable state owned by one client/account.
 ///
 /// The custom `Debug` implementation intentionally redacts authentication and
 /// device identifiers. Persistence and encryption are responsibilities of the
 /// host application.
 #[derive(Clone, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Session {
     pub token: Option<String>,
     pub user_id: Option<u64>,
@@ -18,6 +28,28 @@ pub struct Session {
     pub mac: String,
     pub webgl: Option<String>,
     pub extra_cookies: BTreeMap<String, String>,
+}
+
+impl Session {
+    /// Generate anonymous device state for a new client.
+    ///
+    /// # Errors
+    ///
+    /// Propagates entropy-source failures.
+    pub fn generate(random: &dyn RandomSource) -> Result<Self, Error> {
+        let uuid = random_uuid_v4(random)?;
+        let guid = md5_hex(uuid.as_bytes());
+        let mut webgl_bytes = [0_u8; 8];
+        random.fill_bytes(&mut webgl_bytes)?;
+        Ok(Self {
+            mid: mid::calculate(&guid),
+            guid,
+            dev: random_alphanumeric(random, 10)?,
+            mac: "02:00:00:00:00:00".into(),
+            webgl: Some(u64::from_be_bytes(webgl_bytes).to_string()),
+            ..Self::default()
+        })
+    }
 }
 
 impl fmt::Debug for Session {
