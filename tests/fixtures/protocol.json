@@ -1,0 +1,78 @@
+{
+  "source": "KuGouMusicApi-1.6.0",
+  "params": {
+    "z": "最后",
+    "a": 1,
+    "bool": true,
+    "nested": {
+      "b": 2,
+      "a": "值"
+    },
+    "list": [
+      "x",
+      2
+    ],
+    "nil": null
+  },
+  "primitive_params": {
+    "z": "最后",
+    "a": 1,
+    "bool": true
+  },
+  "text_body_utf8": "{\"hello\":\"世界\"}",
+  "binary_body_base64": "AP8QgEE=",
+  "md5_utf8": "7fe8d4cdb29f5b6c91ec6abc930ce09b",
+  "sha1_utf8": "52d1d8e0c2e002ad0d2896c97f46043cb96b3b1e",
+  "mid": "308741372901437977228425563242293240765",
+  "standard": {
+    "android_text": "123ffe793687976fbc0c5770a7f42e48",
+    "android_binary": "06188dc82dc480bbc2daa0e85f795def",
+    "web": "2c12add30fef3bd532071ee1003e72d4",
+    "register": "7e29504b64a85b9626faeecf40383679",
+    "sign_params": "80d3bc8b5ecddadbb55d7a9be01d58ec",
+    "sign_key": "4e29ddd5586c626dc80e77e896e50832",
+    "sign_cloud_key": "2907b976c6b5196ddaa4faa323ca85f5",
+    "sign_params_key": "bae0a613773801d4410544d0f1398eaf"
+  },
+  "lite": {
+    "android_text": "2b6d3b3f2144f871b36c18e36ed0354a",
+    "android_binary": "829b4bc498779066c130fc06ebb419ec",
+    "web": "2c12add30fef3bd532071ee1003e72d4",
+    "register": "7e29504b64a85b9626faeecf40383679",
+    "sign_params": "80d3bc8b5ecddadbb55d7a9be01d58ec",
+    "sign_key": "147afa37638ef6cd301cf275e4b34e7f",
+    "sign_cloud_key": "2907b976c6b5196ddaa4faa323ca85f5",
+    "sign_params_key": "0fe06fd16eadec7920d36186d61fbed2"
+  },
+  "aes": {
+    "plaintext": "{\"message\":\"海阔天空\",\"count\":2}",
+    "key": "0123456789abcdef0123456789abcdef",
+    "iv": "abcdef9876543210",
+    "ciphertext_hex": "623c194bfea783440def120b02f63425ddd8a9da41301fdf77da424968239dd3bb8f4be57abaace2ad921c8914f9d4a6"
+  },
+  "playlist": {
+    "plaintext": "playlist-兼容",
+    "temporary_key": "abc123",
+    "ciphertext_base64": "yuPNuuDyWVMhG5iWUfdtdQ=="
+  },
+  "krc": {
+    "encoded_base64": "a3JjMTjb6rkSgz6M/R4YAIRfi+N2d9FFbuJHd9lLh1g1GXc63mk4jiLXWmlRySEiMA==",
+    "decoded_utf8": "[id:fixture]\n[00:00.00]海阔天空\n"
+  },
+  "rsa": {
+    "standard": {
+      "raw_plaintext_utf8": "{\"key\":\"fixed-aes-key\"}",
+      "raw_ciphertext_hex": "b610160131dbe64e3cb5c7024e1d0231bfb603914266eff86eb3e93039aabb7bdcb7965cb481513943710bdca7a1ad7261e216daa683ed4df8ef987ed0576bdf8655bdf4f8cda26da6fbd53962ae4358274dc33ca70009ca718957aab4f7b16d76cb60228d0c8f35796d353e1b6cf7f53f102d43bc10a4de203e337f27b2e5a2",
+      "pkcs1v15_plaintext_utf8": "{\"uid\":\"42\",\"aes\":\"abc123\"}",
+      "pkcs1v15_ciphertext_hex": "69c486baaf06dd91b13fc46872a3de5295fa1c853b1c8fc8602eb5cc544a335e891a22021a81a0bb3e226d7aaa34236b3e5f745502abd088c789c8414062190cf28c61c05f43704407e0940b93c6fd40a46b161040e353e568e033b3918da54c7569c3b29bee10fe567b24d0f1d379f264ed384e068d5a5ee87fdc9acc332887"
+    },
+    "lite": {
+      "raw_plaintext_utf8": "{\"key\":\"fixed-aes-key\"}",
+      "raw_ciphertext_hex": "0b80e83aee05e053b50271719800b4d0082eb0737d500c2955947455a723de524a9731915806dac9844568ab6de0b704639320b96419b7ea147e489980676901dde2f961922712631b3343412e108821769df9ea9fad8bc3cc497bd65642e21927c2aedc85eb27e430750b73975efcd4cd585d98d7378c59daed260bd2c1c011",
+      "pkcs1v15_plaintext_utf8": "{\"uid\":\"42\",\"aes\":\"abc123\"}",
+      "pkcs1v15_ciphertext_hex": "63d9a27ca85ec39ece83b69e6faf8c664edb8d8f9d0ba9612f2f2002a58ded09f2388c0cba0680030c5b12e7080f91b9b5b1a1bbb07b81d666ebcfa3b914ff2e088c5cccaf8833f513ee0e725acc816be6387e89b34d9c1ba90f7c594fcda0b6fc55615592478597eee78050da0022523098d33cea11cba251a758ec5bcced94"
+    },
+    "oaep_sha256_plaintext_utf8": "fixed-aes-key01",
+    "oaep_sha256_ciphertext_base64": "WsbrT9XFk+aMDtvmjZ5tmhW6ERGXMqTrss/3GmRlNLg/5e193zAkw3zRUoarimXCEL4+DG0caoqsODv89sgSAZsFK/86Xq8YmZUvJfWY0ZEMTlGowk9LasLbG6zHkUetV4gG0Kq1QWLkPwSdy4mcWRGJAC5WcH+8hNQiURnMJlFgSX+gbll63Ru2r4gvwcNwIctoELszk5dvm2zE1NvgcW/th7kwVmvXPCwDhk7zWQIh1KUV8qetsagzgbODmVI0GFGQ6+ctdEuJcaQcY7TmJMFkH32nuBnVqh/BQ1pOxByn46ZRZ51F89SXsYzmQawqfBQ+2RJI5JxraqFj/BSnRw=="
+  }
+}

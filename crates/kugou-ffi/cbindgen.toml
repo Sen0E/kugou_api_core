@@ -1,0 +1,6 @@
+language = "C"
+include_guard = "KUGOU_API_H"
+pragma_once = true
+documentation = true
+usize_is_size_t = true
+
