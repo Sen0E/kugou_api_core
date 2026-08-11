@@ -44,6 +44,15 @@ typedef void (*kg_completion_t)(
     kg_bytes_view_t payload,
     void *user_data);
 
+/* payload remains owned after this callback returns and must be released with
+ * kg_owned_bytes_free. This is suitable for asynchronously delivered foreign
+ * runtime callbacks. */
+typedef void (*kg_owned_completion_t)(
+    kg_request_id_t request_id,
+    int32_t status,
+    kg_owned_bytes_t payload,
+    void *user_data);
+
 /* JSON config fields: platform ("standard"/"lite"), timeout_ms, proxy,
  * user_agent, and optional session. On failure, out_error owns JSON bytes. */
 int32_t kg_client_new(
@@ -59,6 +68,22 @@ kg_request_id_t kg_client_call(
     kg_bytes_view_t params_json,
     kg_completion_t completion,
     void *user_data);
+
+/* Owned-payload variant of kg_client_call. A nonzero request ID schedules
+ * exactly one callback, and each callback transfers one payload allocation. */
+kg_request_id_t kg_client_call_owned(
+    kg_client_t *client,
+    kg_bytes_view_t endpoint,
+    kg_bytes_view_t params_json,
+    kg_owned_completion_t completion,
+    void *user_data);
+
+/* Export the latest merged Session as UTF-8 JSON. Both outputs are initialized;
+ * the non-empty output must be released with kg_owned_bytes_free. */
+int32_t kg_client_export_session(
+    kg_client_t *client,
+    kg_owned_bytes_t *out_session,
+    kg_owned_bytes_t *out_error);
 
 /* Cancellation and release are idempotent. Releasing a client cancels all its
  * outstanding requests, which complete with KG_ERROR_CANCELLED. */

@@ -11,6 +11,8 @@ use crate::{
 };
 
 const GATEWAY: &str = "https://gateway.kugou.com";
+const LOGIN_USER: &str = "https://login-user.kugou.com";
+const SOURCE_APP_ID: u32 = 2919;
 const DEFAULT_USER_AGENT: &str = "Android15-1070-11083-46-0-DiscoveryDRADProtocol-wifi";
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -18,6 +20,10 @@ pub enum EndpointId {
     ServerNow,
     Search,
     Lyric,
+    LoginQrKey,
+    LoginQrCheck,
+    UserVipDetail,
+    UserPlaylist,
 }
 
 impl EndpointId {
@@ -27,6 +33,10 @@ impl EndpointId {
             Self::ServerNow => "server_now",
             Self::Search => "search",
             Self::Lyric => "lyric",
+            Self::LoginQrKey => "login_qr_key",
+            Self::LoginQrCheck => "login_qr_check",
+            Self::UserVipDetail => "user_vip_detail",
+            Self::UserPlaylist => "user_playlist",
         }
     }
 }
@@ -39,34 +49,13 @@ impl FromStr for EndpointId {
             "server_now" => Ok(Self::ServerNow),
             "search" => Ok(Self::Search),
             "lyric" => Ok(Self::Lyric),
+            "login_qr_key" => Ok(Self::LoginQrKey),
+            "login_qr_check" => Ok(Self::LoginQrCheck),
+            "user_vip_detail" => Ok(Self::UserVipDetail),
+            "user_playlist" => Ok(Self::UserPlaylist),
             _ => Err(Error::UnsupportedEndpoint {
                 endpoint: value.to_owned(),
             }),
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum SearchType {
-    #[default]
-    Song,
-    Special,
-    Lyric,
-    Album,
-    Author,
-    Mv,
-}
-
-impl SearchType {
-    const fn as_str(self) -> &'static str {
-        match self {
-            Self::Song => "song",
-            Self::Special => "special",
-            Self::Lyric => "lyric",
-            Self::Album => "album",
-            Self::Author => "author",
-            Self::Mv => "mv",
         }
     }
 }
@@ -76,7 +65,43 @@ pub struct SearchRequest {
     pub keywords: String,
     pub page: u32,
     pub page_size: u32,
-    pub kind: SearchType,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct LoginQrCheckRequest {
+    pub key: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct UserPlaylistRequest {
+    pub page: u32,
+    pub page_size: u32,
+}
+
+impl Default for UserPlaylistRequest {
+    fn default() -> Self {
+        Self {
+            page: 1,
+            page_size: 30,
+        }
+    }
+}
+
+impl UserPlaylistRequest {
+    pub(crate) fn into_params(self) -> Value {
+        json!({ "page": self.page, "pagesize": self.page_size })
+    }
+}
+
+impl LoginQrCheckRequest {
+    #[must_use]
+    pub fn new(key: impl Into<String>) -> Self {
+        Self { key: key.into() }
+    }
+
+    pub(crate) fn into_params(self) -> Value {
+        json!({ "key": self.key })
+    }
 }
 
 impl SearchRequest {
@@ -86,7 +111,6 @@ impl SearchRequest {
             keywords: keywords.into(),
             page: 1,
             page_size: 30,
-            kind: SearchType::Song,
         }
     }
 
@@ -95,7 +119,6 @@ impl SearchRequest {
             "keywords": self.keywords,
             "page": self.page,
             "pagesize": self.page_size,
-            "type": self.kind,
         })
     }
 }
@@ -159,61 +182,88 @@ pub(crate) fn prepare(
             field: "params".into(),
             message: "expected a JSON object".into(),
         })?;
-    let clienttime = clock.unix_seconds();
-    let mut query = default_query(config.platform, session, clienttime);
-    let (method, base_url, path, body, headers, decode_lyric, lyric_format) = match endpoint {
+    let parts = match endpoint {
         EndpointId::ServerNow => prepare_server_now(params, session)?,
-        EndpointId::Search => prepare_search(params),
+        EndpointId::Search => prepare_search(),
         EndpointId::Lyric => prepare_lyric(params)?,
+        EndpointId::LoginQrKey | EndpointId::LoginQrCheck => prepare_qr_login(endpoint),
+        EndpointId::UserVipDetail => prepare_user_vip_detail(session)?,
+        EndpointId::UserPlaylist => prepare_user_playlist(params, session)?,
     };
-    for (key, value) in endpoint_query(endpoint, params)? {
+    let clienttime = clock.unix_seconds();
+    let mut query = match parts.profile {
+        RequestProfile::AndroidSigned | RequestProfile::WebSigned => {
+            default_query(config.platform, session, clienttime)
+        }
+        RequestProfile::Public => Map::new(),
+    };
+    for (key, value) in endpoint_query(endpoint, params, config.platform, session)? {
         query.insert(key, value);
     }
-    let body = serialize_body(body)?;
-    let signature = signature::android(config.platform, &query, Some(&body));
-    query.insert("signature".into(), Value::String(signature));
+    let body = serialize_body(parts.body)?;
+    match parts.profile {
+        RequestProfile::AndroidSigned => {
+            let signature = signature::android(config.platform, &query, Some(&body));
+            query.insert("signature".into(), Value::String(signature));
+        }
+        RequestProfile::WebSigned => {
+            let signature = signature::web(&query);
+            query.insert("signature".into(), Value::String(signature));
+        }
+        RequestProfile::Public => {}
+    }
 
-    let url = build_url(base_url, &path, &query)?;
-    let mut request_headers = BTreeMap::from([
-        ("clienttime".into(), clienttime.to_string()),
-        ("dfid".into(), session.dfid.as_deref().unwrap_or("-").into()),
-        ("kg-rc".into(), "1".into()),
-        ("kg-rec".into(), "1".into()),
-        ("kg-rf".into(), "B9EDA08A64250DEFFBCADDEE00F8F25F".into()),
-        ("kg-thash".into(), "5d816a0".into()),
-        ("mid".into(), session.mid.clone()),
-        (
-            "user-agent".into(),
-            config
-                .user_agent
-                .as_deref()
-                .unwrap_or(DEFAULT_USER_AGENT)
-                .into(),
-        ),
-    ]);
-    request_headers.extend(headers);
+    let url = build_url(parts.base_url, &parts.path, &query)?;
+    let mut request_headers = BTreeMap::from([(
+        "user-agent".into(),
+        config
+            .user_agent
+            .as_deref()
+            .unwrap_or(DEFAULT_USER_AGENT)
+            .into(),
+    )]);
+    if !matches!(parts.profile, RequestProfile::Public) {
+        request_headers.extend([
+            ("clienttime".into(), clienttime.to_string()),
+            ("dfid".into(), session.dfid.as_deref().unwrap_or("-").into()),
+            ("kg-rc".into(), "1".into()),
+            ("kg-rec".into(), "1".into()),
+            ("kg-rf".into(), "B9EDA08A64250DEFFBCADDEE00F8F25F".into()),
+            ("kg-thash".into(), "5d816a0".into()),
+            ("mid".into(), session.mid.clone()),
+        ]);
+    }
+    request_headers.extend(parts.headers);
 
     Ok(EndpointRequest {
         prepared: PreparedRequest {
-            method,
+            method: parts.method,
             url,
             headers: request_headers,
             body,
         },
-        decode_lyric,
-        lyric_format,
+        decode_lyric: parts.decode_lyric,
+        lyric_format: parts.lyric_format,
     })
 }
 
-type EndpointParts = (
-    Method,
-    &'static str,
-    String,
-    Option<Value>,
-    BTreeMap<String, String>,
-    bool,
-    LyricFormat,
-);
+#[derive(Clone, Copy)]
+enum RequestProfile {
+    AndroidSigned,
+    WebSigned,
+    Public,
+}
+
+struct EndpointParts {
+    method: Method,
+    base_url: &'static str,
+    path: String,
+    body: Option<Value>,
+    headers: BTreeMap<String, String>,
+    decode_lyric: bool,
+    lyric_format: LyricFormat,
+    profile: RequestProfile,
+}
 
 fn prepare_server_now(
     params: &Map<String, Value>,
@@ -225,36 +275,107 @@ fn prepare_server_now(
     let token = optional_string(params, "token")?
         .or_else(|| session.token.clone())
         .unwrap_or_default();
-    Ok((
-        Method::Post,
-        GATEWAY,
-        "/v1/server_now".into(),
-        Some(json!({ "token": token, "userid": user_id })),
-        BTreeMap::from([("x-router".into(), "usercenter.kugou.com".into())]),
-        false,
-        LyricFormat::Krc,
-    ))
+    Ok(EndpointParts {
+        method: Method::Post,
+        base_url: GATEWAY,
+        path: "/v1/server_now".into(),
+        body: Some(json!({ "token": token, "userid": user_id })),
+        headers: BTreeMap::from([("x-router".into(), "usercenter.kugou.com".into())]),
+        decode_lyric: false,
+        lyric_format: LyricFormat::Krc,
+        profile: RequestProfile::AndroidSigned,
+    })
 }
 
-fn prepare_search(params: &Map<String, Value>) -> EndpointParts {
-    let kind = search_type(params.get("type"));
-    (
-        Method::Get,
-        GATEWAY,
-        format!(
-            "/{}/search/{}",
-            if matches!(kind, SearchType::Song) {
-                "v3"
-            } else {
-                "v1"
-            },
-            kind.as_str()
-        ),
-        None,
-        BTreeMap::from([("x-router".into(), "complexsearch.kugou.com".into())]),
-        false,
-        LyricFormat::Krc,
-    )
+fn prepare_search() -> EndpointParts {
+    EndpointParts {
+        method: Method::Get,
+        base_url: "https://songsearch.kugou.com",
+        path: "/song_search_v2".into(),
+        body: None,
+        headers: BTreeMap::new(),
+        decode_lyric: false,
+        lyric_format: LyricFormat::Krc,
+        profile: RequestProfile::Public,
+    }
+}
+
+fn prepare_qr_login(endpoint: EndpointId) -> EndpointParts {
+    EndpointParts {
+        method: Method::Get,
+        base_url: LOGIN_USER,
+        path: match endpoint {
+            EndpointId::LoginQrKey => "/v2/qrcode",
+            EndpointId::LoginQrCheck => "/v2/get_userinfo_qrcode",
+            _ => unreachable!("QR login preparation requires a QR endpoint"),
+        }
+        .into(),
+        body: None,
+        headers: BTreeMap::new(),
+        decode_lyric: false,
+        lyric_format: LyricFormat::Krc,
+        profile: RequestProfile::WebSigned,
+    }
+}
+
+fn prepare_user_vip_detail(session: &Session) -> Result<EndpointParts, Error> {
+    authenticated_session(session)?;
+    Ok(EndpointParts {
+        method: Method::Get,
+        base_url: "https://kugouvip.kugou.com",
+        path: "/v1/get_union_vip".into(),
+        body: None,
+        headers: BTreeMap::new(),
+        decode_lyric: false,
+        lyric_format: LyricFormat::Krc,
+        profile: RequestProfile::AndroidSigned,
+    })
+}
+
+fn prepare_user_playlist(
+    params: &Map<String, Value>,
+    session: &Session,
+) -> Result<EndpointParts, Error> {
+    let (token, user_id) = authenticated_session(session)?;
+    let page = page_param(params)?;
+    let page_size = page_size_param(params)?;
+    Ok(EndpointParts {
+        method: Method::Post,
+        base_url: GATEWAY,
+        path: "/v7/get_all_list".into(),
+        body: Some(json!({
+            "userid": user_id,
+            "token": token,
+            "total_ver": 979,
+            "type": 2,
+            "page": page,
+            "pagesize": page_size
+        })),
+        headers: BTreeMap::from([("x-router".into(), "cloudlist.service.kugou.com".into())]),
+        decode_lyric: false,
+        lyric_format: LyricFormat::Krc,
+        profile: RequestProfile::AndroidSigned,
+    })
+}
+
+fn authenticated_session(session: &Session) -> Result<(&str, u64), Error> {
+    let token = session
+        .token
+        .as_deref()
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| Error::InvalidArgument {
+            field: "session.token".into(),
+            message: "authenticated endpoint requires a login Session".into(),
+        })?;
+    let user_id =
+        session
+            .user_id
+            .filter(|value| *value != 0)
+            .ok_or_else(|| Error::InvalidArgument {
+                field: "session.user_id".into(),
+                message: "authenticated endpoint requires a login Session".into(),
+            })?;
+    Ok((token, user_id))
 }
 
 fn prepare_lyric(params: &Map<String, Value>) -> Result<EndpointParts, Error> {
@@ -264,31 +385,31 @@ fn prepare_lyric(params: &Map<String, Value>) -> Result<EndpointParts, Error> {
         Some("lrc") => LyricFormat::Lrc,
         _ => LyricFormat::Krc,
     };
-    Ok((
-        Method::Get,
-        "https://lyrics.kugou.com",
-        "/download".into(),
-        None,
-        BTreeMap::new(),
-        optional_bool(params, "decode")?.unwrap_or(false),
-        format,
-    ))
+    Ok(EndpointParts {
+        method: Method::Get,
+        base_url: "https://lyrics.kugou.com",
+        path: "/download".into(),
+        body: None,
+        headers: BTreeMap::new(),
+        decode_lyric: optional_bool(params, "decode")?.unwrap_or(false),
+        lyric_format: format,
+        profile: RequestProfile::AndroidSigned,
+    })
 }
 
 fn endpoint_query(
     endpoint: EndpointId,
     params: &Map<String, Value>,
+    platform: Platform,
+    session: &Session,
 ) -> Result<Map<String, Value>, Error> {
     let query = match endpoint {
         EndpointId::ServerNow => Map::from_iter([("plat".into(), json!(3))]),
         EndpointId::Search => Map::from_iter([
-            ("albumhide".into(), json!(0)),
-            ("iscorrection".into(), json!(1)),
             (
                 "keyword".into(),
-                json!(optional_string(params, "keywords")?.unwrap_or_default()),
+                json!(required_string(params, "keywords")?),
             ),
-            ("nocollect".into(), json!(0)),
             (
                 "page".into(),
                 json!(
@@ -305,7 +426,12 @@ fn endpoint_query(
                         .unwrap_or(30)
                 ),
             ),
-            ("platform".into(), json!("AndroidFilter")),
+            ("userid".into(), json!(-1)),
+            ("clientver".into(), json!("")),
+            ("platform".into(), json!("WebFilter")),
+            ("filter".into(), json!(2)),
+            ("iscorrection".into(), json!(1)),
+            ("privilege_filter".into(), json!(0)),
         ]),
         EndpointId::Lyric => Map::from_iter([
             ("ver".into(), json!(1)),
@@ -324,8 +450,48 @@ fn endpoint_query(
             ),
             ("charset".into(), json!("utf8")),
         ]),
+        EndpointId::LoginQrKey => Map::from_iter([
+            ("appid".into(), json!(1001)),
+            ("type".into(), json!(1)),
+            ("plat".into(), json!(4)),
+            (
+                "qrcode_txt".into(),
+                json!(format!(
+                    "https://h5.kugou.com/apps/loginQRCode/html/index.html?appid={}&",
+                    platform.app_id()
+                )),
+            ),
+            ("srcappid".into(), json!(SOURCE_APP_ID)),
+        ]),
+        EndpointId::LoginQrCheck => Map::from_iter([
+            ("plat".into(), json!(4)),
+            ("appid".into(), json!(platform.app_id())),
+            ("srcappid".into(), json!(SOURCE_APP_ID)),
+            ("qrcode".into(), json!(required_string(params, "key")?)),
+        ]),
+        EndpointId::UserVipDetail => Map::from_iter([("busi_type".into(), json!("concept"))]),
+        EndpointId::UserPlaylist => {
+            let (token, user_id) = authenticated_session(session)?;
+            Map::from_iter([
+                ("plat".into(), json!(1)),
+                ("userid".into(), json!(user_id)),
+                ("token".into(), json!(token)),
+            ])
+        }
     };
     Ok(query)
+}
+
+fn page_param(params: &Map<String, Value>) -> Result<u64, Error> {
+    Ok(optional_u64(params, "page")?
+        .filter(|value| *value != 0)
+        .unwrap_or(1))
+}
+
+fn page_size_param(params: &Map<String, Value>) -> Result<u64, Error> {
+    Ok(optional_u64(params, "pagesize")?
+        .filter(|value| *value != 0)
+        .unwrap_or(30))
 }
 
 fn default_query(platform: Platform, session: &Session, clienttime: u64) -> Map<String, Value> {
@@ -364,24 +530,19 @@ fn build_url(base: &str, path: &str, params: &Map<String, Value>) -> Result<Stri
             query.append_pair(key, &query_value(value));
         }
     }
-    Ok(url.into())
+    let encoded = url.to_string();
+    Ok(encoded
+        .replace("%3A", ":")
+        .replace("%24", "$")
+        .replace("%2C", ",")
+        .replace("%5B", "[")
+        .replace("%5D", "]"))
 }
 
 fn query_value(value: &Value) -> String {
     match value {
         Value::String(value) => value.clone(),
         _ => value.to_string(),
-    }
-}
-
-fn search_type(value: Option<&Value>) -> SearchType {
-    match value.and_then(Value::as_str) {
-        Some("special") => SearchType::Special,
-        Some("lyric") => SearchType::Lyric,
-        Some("album") => SearchType::Album,
-        Some("author") => SearchType::Author,
-        Some("mv") => SearchType::Mv,
-        _ => SearchType::Song,
     }
 }
 

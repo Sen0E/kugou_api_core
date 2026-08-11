@@ -13,7 +13,9 @@ pub mod transport;
 
 pub use client::Client;
 pub use config::{ClientConfig, Platform};
-pub use endpoints::{EndpointId, LyricFormat, LyricRequest, SearchRequest, SearchType};
+pub use endpoints::{
+    EndpointId, LoginQrCheckRequest, LyricFormat, LyricRequest, SearchRequest, UserPlaylistRequest,
+};
 pub use error::Error;
 pub use response::ApiResponse;
 pub use session::Session;

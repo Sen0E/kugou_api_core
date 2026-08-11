@@ -19,8 +19,8 @@ Rust 应用 ──────────────────────�
 
 核心决策如下：
 
-1. `kugou-api` 暴露异步、强类型、可测试的 Rust API，负责会话、签名、加密、请求和业务接口。
-2. 首先实现一个动态兼容入口 `Client::call_raw(endpoint, params)`，让 168 个旧接口可以分批迁移；常用接口再提供强类型方法。
+1. `kugou-api` 暴露异步、可测试的 Rust API，负责会话、签名、加密、请求和业务接口；端点响应统一保留原始 JSON。
+2. 首先实现动态兼容入口 `Client::call_raw(endpoint, params)`，让 168 个旧接口可以分批迁移；常用接口提供请求侧便利方法，但不为每种上游响应建立数据模型。
 3. Flutter 首选 `flutter_rust_bridge` v2。它直接支持异步 Rust、对象和错误映射，调用体验比手写 `dart:ffi` 好。
 4. 同时保留小而稳定的 C ABI。C ABI 是其他语言的最低公共边界，不导出 Rust struct、`String`、`Vec`、trait 或 Tokio 类型。
 5. Android/Linux/Windows 产出动态库；iOS 产出静态库并封装为 XCFramework。
@@ -233,9 +233,10 @@ impl Client {
 - 时钟和随机源在内部通过 trait 注入，测试中使用固定值。
 - 默认超时必须有限；分别设置 connect/read/overall timeout 更好。
 
-### 5.2 双层 API：动态兼容 + 强类型
+### 5.2 双层 API：动态兼容 + 请求便利方法
 
-只提供 168 个 `serde_json::Value -> Value` 函数会失去 Rust 重写的价值；一次性完整建模所有不稳定上游响应又会严重拖慢迁移。因此使用两层：
+一次性完整建模所有不稳定上游响应会严重拖慢迁移。因此响应统一使用
+`ApiResponse<serde_json::Value>`；常用端点只在请求侧增加便利方法：
 
 ```rust
 pub enum EndpointId {
@@ -252,12 +253,11 @@ client.call_raw(EndpointId::Search, json!({
     "page": 1
 })).await?;
 
-// 质量和调用体验优先
+// 请求参数调用体验优先；响应仍是完整 JSON
 client.search(SearchRequest {
     keywords: "海阔天空".into(),
     page: 1,
     page_size: 30,
-    kind: SearchType::Song,
 }).await?;
 ```
 
@@ -423,6 +423,11 @@ Endpoint spec + request + session + clock
 
 ## 8. Flutter 集成方案
 
+> 实现更新（2026-08-11）：Flutter 3.38 起官方推荐 `package_ffi` 与 Native
+> Assets build hook。当前仓库因此直接复用稳定 C ABI，并通过
+> `native_toolchain_rust` 自动构建 Rust 产物，而没有引入另一套 FRB runtime/glue。
+> 选择依据和回调生命周期约束见 `docs/adr/0002-flutter-native-assets.md`。
+
 ### 8.1 为什么选 flutter_rust_bridge v2
 
 `dart:ffi` 官方支持 Dart Native 调用 C ABI，但手工管理异步回调、内存、对象句柄和错误比较繁琐。`flutter_rust_bridge` v2 可以从普通 Rust API 生成 Dart glue，支持 async、对象和复杂类型，适合本项目的网络客户端。
@@ -472,7 +477,7 @@ final result = await client.search(
 );
 ```
 
-对于尚未强类型化的端点，Dart 包再封装 `callRaw`，隐藏 JSON 字符串细节。不要让应用业务代码到处拼 endpoint 字符串。
+Flutter 包为常用端点封装请求方法，并提供通用 JSON path 访问器；响应不建立 endpoint-specific model。不要让应用业务代码到处拼 endpoint 字符串。
 
 ### 8.3 Flutter 包形态
 
@@ -741,7 +746,7 @@ release manifest 至少记录：源码 commit、rustc、Cargo.lock hash、Flutte
 ### M2：只读常用 API（约 3–6 周）
 
 - 搜索、歌曲、歌词、歌手、专辑、歌单、排行等；
-- 强类型 facade 覆盖主要 UI 用例；
+- 请求便利方法覆盖主要 UI 用例，响应统一保留原始 JSON；
 - compatibility 表公开真实支持状态。
 
 ### M3：登录和用户态（约 3–6 周）

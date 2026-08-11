@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, fmt};
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, de};
 
 use crate::{
     Error,
@@ -20,14 +20,41 @@ use crate::{
 #[serde(default)]
 pub struct Session {
     pub token: Option<String>,
+    #[serde(alias = "userid", deserialize_with = "deserialize_optional_user_id")]
     pub user_id: Option<u64>,
     pub dfid: Option<String>,
+    #[serde(alias = "KUGOU_API_MID")]
     pub mid: String,
+    #[serde(alias = "KUGOU_API_GUID")]
     pub guid: String,
+    #[serde(alias = "KUGOU_API_DEV")]
     pub dev: String,
+    #[serde(alias = "KUGOU_API_MAC")]
     pub mac: String,
+    #[serde(alias = "KUGOU_API_WEBGL")]
     pub webgl: Option<String>,
     pub extra_cookies: BTreeMap<String, String>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum UserIdValue {
+    Number(u64),
+    String(String),
+}
+
+fn deserialize_optional_user_id<'de, D>(deserializer: D) -> Result<Option<u64>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    match Option::<UserIdValue>::deserialize(deserializer)? {
+        None => Ok(None),
+        Some(UserIdValue::Number(value)) => Ok(Some(value)),
+        Some(UserIdValue::String(value)) => value
+            .parse()
+            .map(Some)
+            .map_err(|_| de::Error::custom("userid must contain a non-negative integer")),
+    }
 }
 
 impl Session {
@@ -84,5 +111,27 @@ mod tests {
         assert!(!debug.contains("secret-token"));
         assert!(!debug.contains("secret-mid"));
         assert!(debug.contains("[REDACTED]"));
+    }
+
+    #[test]
+    fn imports_reference_cookie_field_names() {
+        let session: Session = serde_json::from_value(serde_json::json!({
+            "token": "token",
+            "userid": "42",
+            "dfid": "dfid",
+            "KUGOU_API_MID": "mid",
+            "KUGOU_API_GUID": "guid",
+            "KUGOU_API_DEV": "dev",
+            "KUGOU_API_MAC": "mac",
+            "KUGOU_API_WEBGL": "webgl"
+        }))
+        .unwrap();
+
+        assert_eq!(session.user_id, Some(42));
+        assert_eq!(session.mid, "mid");
+        assert_eq!(session.guid, "guid");
+        assert_eq!(session.dev, "dev");
+        assert_eq!(session.mac, "mac");
+        assert_eq!(session.webgl.as_deref(), Some("webgl"));
     }
 }

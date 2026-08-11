@@ -1,8 +1,9 @@
 # kugou-api
 
-KuGouMusicApi 1.6.0 的跨平台 Rust 库重写。当前仓库已经具备可测试的协议核心、异步 HTTP Client、动态兼容入口，以及 `server_now`、`search`、`lyric` 三个首批端点。
+KuGouMusicApi 1.6.0 的跨平台 Rust 库重写。当前仓库已经具备可测试的协议核心、异步 HTTP Client、动态兼容入口，以及首批搜索、歌词、服务时间和二维码登录端点。
 
-项目仍处于开发阶段。当前的“支持”表示 Rust 与固定版本 JavaScript 参考实现通过了离线字节级差分测试，不代表上游接口已经完成在线可用性验证。
+项目仍处于开发阶段。协议端点以离线差分测试为基础；公开 Web 搜索和
+`server_now` 另已在 Linux 完成在线验证。
 
 ## 当前状态
 
@@ -14,10 +15,12 @@ KuGouMusicApi 1.6.0 的跨平台 Rust 库重写。当前仓库已经具备可测
 | Android / Web / Register 与辅助签名 | JS 差分通过 |
 | 纯函数式请求构造 | JS 差分通过 |
 | rustls HTTP transport、超时和代理 | 已实现 |
-| `server_now`、`search`、`lyric` | 离线 parity-tested |
-| C ABI：new/call/cancel/free | Linux C harness 通过 |
-| Flutter、Windows、Android、iOS 打包 | 尚未开始 |
-| 在线 smoke test | 尚未启用 |
+| `server_now`、匿名 Web `search`、二维码登录 key/check | Linux 在线验证通过 |
+| `lyric` | 离线 parity-tested |
+| C ABI：client/call/session/cancel/free | Linux C harness 通过 |
+| Flutter FFI package + Linux example | 已实现，Linux 构建与 FFI 测试通过 |
+| Windows、Android、iOS 打包 | 构建配置已接入，尚未真机验证 |
+| 在线 smoke test | 手动 opt-in 工具可用 |
 
 详细状态见 [兼容性说明](docs/compatibility.md) 和 [168 项接口清单](docs/endpoint-inventory.md)。完整路线图与设计依据见 [Rust 重写开发指南](RUST_REWRITE_DEVELOPMENT_GUIDE.md)。
 
@@ -29,7 +32,7 @@ KuGouMusicApi 1.6.0 的跨平台 Rust 库重写。当前仓库已经具备可测
           ▼
   kugou-api::Client
           │
-          ├── EndpointId 注册表与强类型 facade
+          ├── EndpointId 注册表与请求便利方法
           ├── Session / Cookie 状态
           ├── PreparedRequest 请求构造
           ├── 签名、加密、KRC 后处理
@@ -43,6 +46,7 @@ Workspace 包含：
 
 - `crates/kugou-api`：唯一业务与协议实现，不依赖 Flutter、JNI 或 Swift；
 - `crates/kugou-ffi`：稳定的 JSON C ABI，提供 Client、异步调用、取消和内存释放；
+- `bindings/flutter/kugou_api`：Native Assets Flutter/Dart FFI package 与示例；
 - `crates/xtask`：接口清单等仓库自动化任务；
 - `tests/fixtures`：脱敏、可重复生成的 JS/Rust golden vectors；
 - ` 参考/KuGouMusicApi-1.6.0`：只读兼容参考，不进入发行库。
@@ -123,8 +127,7 @@ async fn raw_search() -> Result<(), kugou_api::Error> {
             json!({
                 "keywords": "海阔天空",
                 "page": 1,
-                "pagesize": 30,
-                "type": "song"
+                "pagesize": 30
             }),
         )
         .await?;
@@ -138,6 +141,10 @@ async fn raw_search() -> Result<(), kugou_api::Error> {
 - `EndpointId::ServerNow` / `"server_now"`
 - `EndpointId::Search` / `"search"`
 - `EndpointId::Lyric` / `"lyric"`
+- `EndpointId::LoginQrKey` / `"login_qr_key"`
+- `EndpointId::LoginQrCheck` / `"login_qr_check"`
+- `EndpointId::UserVipDetail` / `"user_vip_detail"`
+- `EndpointId::UserPlaylist` / `"user_playlist"`
 
 任意 URL 或未登记名称会返回 `Error::UnsupportedEndpoint`，不会把库变成开放式签名代理。
 
@@ -160,6 +167,12 @@ fn restore_lite_client(saved_session: Session) -> Result<Session, kugou_api::Err
 
 `Session` 支持 serde 序列化，响应中的 token、userid、dfid 和设备 Cookie 会合并回当前 Client。它的 `Debug` 实现会隐藏 token、MID、GUID、dfid、WebGL 和额外 Cookie。
 
+二维码登录使用 `client.login_qr_key()` 获取二维码数据，再轮询
+`client.login_qr_check(LoginQrCheckRequest::new(key))`。当返回的
+`data.status == 4` 时，token 和 userid 会自动写入当前 Client Session。
+此后可直接调用 `client.user_vip_detail()` 或
+`client.user_playlist(UserPlaylistRequest::default())`，无需再次传递凭据。
+
 库不负责持久化凭据。移动端宿主应使用 Android Keystore、iOS Keychain 或等价安全存储，不要把 Session 写入普通日志或明文配置。
 
 ## 响应与错误
@@ -178,7 +191,43 @@ pub struct ApiResponse<T> {
 
 核心不会把业务失败伪装成 HTTP 502。错误会区分参数错误、transport、timeout、decode、crypto、上游业务失败和 `VerificationRequired`。SSA challenge 只返回给宿主处理；库不会模拟或绕过验证码。
 
-Rust future 被丢弃时，底层请求 future 同时取消。后续 C ABI/Flutter 层会把这一语义映射为显式 request handle。
+Rust future 被丢弃时，底层请求 future 同时取消。C ABI/Flutter 层将这一语义映射为显式 request handle。
+
+## Flutter / Dart
+
+Flutter package 位于 [`bindings/flutter/kugou_api`](bindings/flutter/kugou_api)，使用
+Flutter 3.38+ 推荐的 Native Assets build hook 自动构建并打包 Rust 动态库/静态库：
+
+```dart
+import 'package:kugou_api/kugou_api.dart';
+
+final client = KugouClient.create(
+  config: const KugouClientConfig(),
+);
+
+try {
+  final response = await client.search(keywords: '海阔天空');
+  final songs = response.listAt(const ['data', 'lists']) ?? const [];
+  for (final song in songs) {
+    final id = song.stringAt(const ['ID']);
+    final name = song.stringAt(const ['SongName']);
+    print('$id: $name');
+  }
+} finally {
+  await client.close();
+}
+```
+
+`startCallRaw` 返回带 `cancel()` 的 `KugouRequest`，适合页面销毁时取消请求。
+默认歌曲搜索使用可匿名访问的 Web 搜索端点。调用者只传 `keywords`、`page`、
+`pageSize`；`userid=-1`、`platform=WebFilter` 等固定字段由 Rust 内部管理。
+所有端点保留完整上游 JSON，不为不稳定且差异较大的响应建立业务数据模型。
+Flutter 可通过通用的 `valueAt`、`stringAt`、`intAt`、`mapAt`、`listAt` 等方法
+只读取需要的字段。
+Flutter package 的工具链与目标列表固定在 `crates/kugou-ffi/rust-toolchain.toml`。
+Linux x64 本机构建也支持版本匹配的系统 `rustc`/`cargo`；交叉编译仍使用 rustup。
+当前已经通过 Dart FFI 测试和 Linux Flutter App 构建，Windows、Android、iOS 仍需
+在对应环境做加载验证。
 
 ## C ABI
 
@@ -249,6 +298,10 @@ kg_client_free(client);
 
 非零 request ID 保证产生一次 completion，包括参数错误、未登记 Endpoint 和取消。返回零表示调用未被调度，例如 Client 已释放、callback 为空或运行时创建失败。
 
+对于 Dart 等把跨线程 callback 异步投递到运行时的宿主，应使用
+`kg_client_call_owned`。它把 payload 所有权转移给宿主，处理后必须调用
+`kg_owned_bytes_free`。`kg_client_export_session` 用于导出最新合并的 Session JSON。
+
 ### C ABI 内存和线程规则
 
 - `kg_client_t *` 是注册表生成的不透明值，Rust 不会解引用宿主传回的地址；
@@ -256,6 +309,7 @@ kg_client_free(client);
 - `kg_owned_bytes_t.capacity` 是分配令牌，调用方不得修改或当作实际 buffer capacity 使用；
 - `kg_client_new` 的 `out_error` 由 Rust 分配，只能通过 `kg_owned_bytes_free` 释放；
 - completion 的 payload 是借用视图，回调返回后立即失效，且不能调用 `kg_owned_bytes_free`；
+- owned completion 和 Session export 的 payload 在宿主调用 `kg_owned_bytes_free` 前保持有效；
 - completion 可能在任意 Rust worker thread 上执行，UI 框架必须自行切换至主线程；
 - Rust 在调用 completion 时不持有 Client 或请求表 mutex，允许宿主重入 cancel/free；
 - 释放 Client 会取消其所有未完成请求；已经完成或未知的 request ID 会被安全忽略；
@@ -318,7 +372,7 @@ cargo xtask inventory
 - MD5、SHA-1、AES、RSA、KRC、MID；
 - standard/lite 全部签名；
 - 三个端点的最终 URL、query 顺序、编码、headers 和 body；
-- typed facade、歌词后处理、业务错误与 SSA 错误映射；
+- 请求便利方法、歌词后处理、业务错误与 SSA 错误映射；
 - 动态端点注册表拒绝任意名称。
 - C ABI Client 生命周期、owned bytes 重复释放、异步 callback 和取消；
 
@@ -348,10 +402,9 @@ cargo test --workspace --locked
 
 ## 下一步
 
-1. 建立 Flutter plugin 和 Linux 本机调用示例；
-2. 为 C header 加入自动生成与 ABI diff 检查；
-3. 在真实 Windows、Android、iOS 环境完成动态库/静态库加载测试；
-4. 显式启用三个只读端点的在线 smoke test；
-5. 按 endpoint inventory 迁移高价值只读接口。
+1. 为 C header 加入自动生成与 ABI diff 检查；
+2. 在真实 Windows、Android、iOS 环境完成动态库/静态库加载测试；
+3. 显式启用三个只读端点的在线 smoke test；
+4. 按 endpoint inventory 迁移高价值只读接口。
 
 当前仓库尚未承诺 168 个接口全部兼容，也尚未发布可用于生产环境的二进制包。

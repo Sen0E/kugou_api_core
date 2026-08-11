@@ -77,6 +77,16 @@ pub type kg_completion_t = Option<
     ),
 >;
 
+#[allow(non_camel_case_types)]
+pub type kg_owned_completion_t = Option<
+    unsafe extern "C" fn(
+        request_id: kg_request_id_t,
+        status: i32,
+        payload: kg_owned_bytes_t,
+        user_data: *mut c_void,
+    ),
+>;
+
 struct ClientHandle {
     client: Client,
     next_request_id: AtomicU64,
@@ -169,7 +179,7 @@ struct OwnedAllocation {
 /// ABI version is independent from the package semantic version.
 #[unsafe(no_mangle)]
 pub extern "C" fn kg_abi_version() -> u32 {
-    1
+    2
 }
 
 /// Create a client from UTF-8 JSON configuration.
@@ -246,6 +256,90 @@ pub unsafe extern "C" fn kg_client_call(
         request_id
     }))
     .unwrap_or(0)
+}
+
+/// Start an asynchronous endpoint call with an owned completion payload.
+///
+/// Unlike [`kg_client_call`], the callback may retain the payload after it
+/// returns. It must eventually release it with [`kg_owned_bytes_free`]. This
+/// form is intended for runtimes such as Dart whose cross-thread callback is
+/// delivered asynchronously.
+///
+/// # Safety
+///
+/// Input views must remain readable for the duration of this function. The
+/// callback and `user_data` must remain valid until completion. The callback
+/// must not unwind across the C ABI boundary.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kg_client_call_owned(
+    client: *mut kg_client_t,
+    endpoint: kg_bytes_view_t,
+    params_json: kg_bytes_view_t,
+    completion: kg_owned_completion_t,
+    user_data: *mut c_void,
+) -> kg_request_id_t {
+    catch_unwind(AssertUnwindSafe(|| {
+        let Some(completion) = completion else {
+            return 0;
+        };
+        let Some(handle) = find_client(client) else {
+            return 0;
+        };
+        // SAFETY: The caller guarantees both views for this call.
+        let inputs = unsafe { parse_call_inputs(endpoint, params_json) };
+        let Some((request_id, cancellation)) = handle.register_request() else {
+            return 0;
+        };
+        let Ok(runtime) = runtime() else {
+            handle.finish_request(request_id);
+            return 0;
+        };
+        let user_data = user_data as usize;
+        runtime.spawn(run_request_owned(
+            handle,
+            request_id,
+            inputs,
+            cancellation,
+            completion,
+            user_data,
+        ));
+        request_id
+    }))
+    .unwrap_or(0)
+}
+
+/// Export the current session as owned UTF-8 JSON.
+///
+/// Both outputs are initialized. On success `out_session` must be released
+/// with [`kg_owned_bytes_free`]. On failure the same rule applies to
+/// `out_error` when it is non-empty.
+///
+/// # Safety
+///
+/// `client` must be null or an opaque value returned by this ABI. The output
+/// pointers must be null or valid writable pointers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kg_client_export_session(
+    client: *mut kg_client_t,
+    out_session: *mut kg_owned_bytes_t,
+    out_error: *mut kg_owned_bytes_t,
+) -> i32 {
+    catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: The caller contract requires valid output pointers.
+        unsafe { initialize_owned_output(out_session) };
+        // SAFETY: The caller contract requires valid output pointers.
+        unsafe { initialize_owned_output(out_error) };
+        let result = export_session(client, out_session);
+        match result {
+            Ok(()) => KG_STATUS_OK,
+            Err(error) => {
+                // SAFETY: Initialized above and required writable by contract.
+                unsafe { write_error(out_error, &error) };
+                error_status(&error)
+            }
+        }
+    }))
+    .unwrap_or(KG_ERROR_INTERNAL)
 }
 
 /// Cancel a pending request. Unknown and already-completed IDs are ignored.
@@ -346,10 +440,41 @@ async fn run_request(
     handle: Arc<ClientHandle>,
     request_id: kg_request_id_t,
     inputs: Result<(EndpointId, Value), Error>,
-    mut cancellation: oneshot::Receiver<()>,
+    cancellation: oneshot::Receiver<()>,
     completion: unsafe extern "C" fn(kg_request_id_t, i32, kg_bytes_view_t, *mut c_void),
     user_data: usize,
 ) {
+    let (status, payload) = request_payload(handle, request_id, inputs, cancellation).await;
+    let view = kg_bytes_view_t {
+        ptr: payload.as_ptr(),
+        len: payload.len(),
+    };
+    // No Rust mutex is held. `payload` remains alive until callback returns.
+    // SAFETY: The caller promised a valid callback and user-data lifetime.
+    unsafe { completion(request_id, status, view, user_data as *mut c_void) };
+}
+
+async fn run_request_owned(
+    handle: Arc<ClientHandle>,
+    request_id: kg_request_id_t,
+    inputs: Result<(EndpointId, Value), Error>,
+    cancellation: oneshot::Receiver<()>,
+    completion: unsafe extern "C" fn(kg_request_id_t, i32, kg_owned_bytes_t, *mut c_void),
+    user_data: usize,
+) {
+    let (status, payload) = request_payload(handle, request_id, inputs, cancellation).await;
+    let owned = allocate_owned(payload);
+    // Ownership transfers to the callback recipient. No Rust mutex is held.
+    // SAFETY: The caller promised a valid callback and user-data lifetime.
+    unsafe { completion(request_id, status, owned, user_data as *mut c_void) };
+}
+
+async fn request_payload(
+    handle: Arc<ClientHandle>,
+    request_id: kg_request_id_t,
+    inputs: Result<(EndpointId, Value), Error>,
+    mut cancellation: oneshot::Receiver<()>,
+) -> (i32, Vec<u8>) {
     let operation = async {
         let (endpoint, params) = inputs?;
         tokio::select! {
@@ -359,21 +484,14 @@ async fn run_request(
     };
     let outcome = AssertUnwindSafe(operation).catch_unwind().await;
     handle.finish_request(request_id);
-    let (status, payload) = match outcome {
+    match outcome {
         Ok(Ok(value)) => (KG_STATUS_OK, serde_json::to_vec(&value).unwrap_or_default()),
         Ok(Err(error)) => (error_status(&error), error_payload(&error)),
         Err(_) => (
             KG_ERROR_INTERNAL,
             br#"{"kind":"internal","message":"internal error"}"#.to_vec(),
         ),
-    };
-    let view = kg_bytes_view_t {
-        ptr: payload.as_ptr(),
-        len: payload.len(),
-    };
-    // No Rust mutex is held. `payload` remains alive until callback returns.
-    // SAFETY: The caller promised a valid callback and user-data lifetime.
-    unsafe { completion(request_id, status, view, user_data as *mut c_void) };
+    }
 }
 
 unsafe fn parse_call_inputs(
@@ -416,6 +534,28 @@ unsafe fn initialize_outputs(out_client: *mut *mut kg_client_t, out_error: *mut 
         // SAFETY: Required writable by the caller contract.
         unsafe { out_error.write(kg_owned_bytes_t::default()) };
     }
+}
+
+unsafe fn initialize_owned_output(output: *mut kg_owned_bytes_t) {
+    if !output.is_null() {
+        // SAFETY: Required writable by the caller contract.
+        unsafe { output.write(kg_owned_bytes_t::default()) };
+    }
+}
+
+fn export_session(
+    client: *mut kg_client_t,
+    out_session: *mut kg_owned_bytes_t,
+) -> Result<(), Error> {
+    if out_session.is_null() {
+        return Err(invalid("out_session", "must not be null"));
+    }
+    let handle = find_client(client).ok_or_else(|| invalid("client", "is not valid"))?;
+    let json =
+        serde_json::to_vec(&handle.client.session_snapshot()).map_err(|_| Error::Internal)?;
+    // SAFETY: Checked for null above and required writable by the ABI contract.
+    unsafe { out_session.write(allocate_owned(json)) };
+    Ok(())
 }
 
 unsafe fn write_error(out_error: *mut kg_owned_bytes_t, error: &Error) {
@@ -576,8 +716,8 @@ mod tests {
 
     use super::{
         ClientHandle, ClientState, KG_ERROR_CANCELLED, KG_ERROR_INVALID_ARGUMENT, KG_STATUS_OK,
-        kg_abi_version, kg_bytes_view_t, kg_client_free, kg_client_new, kg_client_t,
-        kg_owned_bytes_free, kg_owned_bytes_t, run_request,
+        kg_abi_version, kg_bytes_view_t, kg_client_export_session, kg_client_free, kg_client_new,
+        kg_client_t, kg_owned_bytes_free, kg_owned_bytes_t, run_request,
     };
     use async_trait::async_trait;
     use kugou_api::{
@@ -593,8 +733,8 @@ mod tests {
     }
 
     #[test]
-    fn abi_version_starts_at_one() {
-        assert_eq!(kg_abi_version(), 1);
+    fn abi_version_is_two() {
+        assert_eq!(kg_abi_version(), 2);
     }
 
     #[test]
@@ -626,6 +766,31 @@ mod tests {
         unsafe {
             kg_owned_bytes_free(error);
             kg_owned_bytes_free(error);
+        }
+    }
+
+    #[test]
+    fn exports_owned_session_json() {
+        let mut client: *mut kg_client_t = ptr::null_mut();
+        let mut error = kg_owned_bytes_t::default();
+        // SAFETY: All views and outputs are valid for the call.
+        let status = unsafe { kg_client_new(view(b"{}"), &raw mut client, &raw mut error) };
+        assert_eq!(status, KG_STATUS_OK);
+
+        let mut session = kg_owned_bytes_t::default();
+        // SAFETY: The client and writable outputs satisfy the ABI contract.
+        let status = unsafe { kg_client_export_session(client, &raw mut session, &raw mut error) };
+        assert_eq!(status, KG_STATUS_OK);
+        assert!(!session.ptr.is_null());
+        // SAFETY: The export owns readable bytes until they are freed below.
+        let bytes = unsafe { std::slice::from_raw_parts(session.ptr, session.len) };
+        let value: serde_json::Value = serde_json::from_slice(bytes).unwrap();
+        assert!(value["mid"].as_str().is_some_and(|mid| !mid.is_empty()));
+
+        // SAFETY: Both handles were returned by this ABI.
+        unsafe {
+            kg_owned_bytes_free(session);
+            kg_client_free(client);
         }
     }
 

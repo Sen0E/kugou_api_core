@@ -1,0 +1,16 @@
+# Run with `dart run ffigen --config ffigen.yaml`.
+name: KugouApiBindings
+description: |
+  Bindings for the stable `include/kugou_api.h` C ABI.
+
+  Regenerate bindings with `dart run ffigen --config ffigen.yaml`.
+output: 'lib/src/kugou_api_bindings_generated.dart'
+headers:
+  entry-points:
+    - '../../../include/kugou_api.h'
+  include-directives:
+    - '../../../include/kugou_api.h'
+ffi-native:
+comments:
+  style: any
+  length: full

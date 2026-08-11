@@ -25,22 +25,32 @@ device, or production service data.
 
 | Endpoint | Prepared request parity | Response handling | Live tested | Status |
 |---|---:|---:|---:|---|
-| `server_now` | standard + lite | JSON/errors/cookies | no | parity-tested |
-| `search` | standard + lite | JSON/errors/cookies | no | parity-tested |
+| `server_now` | standard + lite | JSON/errors/cookies | Linux | live-tested |
+| `search` | anonymous Web search | raw JSON/errors + path access | Linux | live-tested |
 | `lyric` | standard + lite | base64 LRC and KRC | no | parity-tested |
+| `login_qr_key` | standard + lite Web signature | raw JSON/QR image | Linux | live-tested |
+| `login_qr_check` | standard + lite Web signature | raw JSON/session merge | Linux waiting state | parity + live-tested |
+| `user_vip_detail` | standard + lite | raw JSON/errors | no credentials in CI | parity-tested |
+| `user_playlist` | standard + lite | raw JSON/errors | no credentials in CI | parity-tested |
 
-These endpoints have offline parity coverage but have not yet passed a live or
-mobile-platform integration test. See [`endpoint-inventory.md`](endpoint-inventory.md)
-for the remaining migration inventory.
+All seven endpoints have offline request coverage. Linux live tests confirmed
+that `server_now` and the Web song search are anonymously reachable. The
+reference project's Android `/v3/search/song` route now requires authentication,
+so the public API intentionally uses KuGou's anonymous `song_search_v2` endpoint
+instead. QR key generation and waiting-state polling are live-tested; successful
+authorization is covered offline without storing account credentials. Lyric
+still needs live integration coverage. See
+[`endpoint-inventory.md`](endpoint-inventory.md) for the remaining migration.
 
 ## Bindings
 
 | Binding | Status | Verification |
 |---|---|---|
 | Rust API | implemented | workspace tests |
-| C ABI | implemented for client/call/cancel/free | Linux C compiler harness |
-| Flutter/Dart | not implemented | none |
+| C ABI | client/call/call-owned/session/cancel/free | Linux C compiler harness |
+| Flutter/Dart | Native Assets FFI package implemented | Dart FFI tests + Linux Flutter build |
 | Swift/Kotlin/Python | not implemented | none |
 
-The C ABI has not yet been loaded on Windows, Android, or iOS, so those targets
-are not claimed as tested.
+The Flutter build hook declares Windows, Android, and iOS Rust targets, but the
+C ABI has not yet been loaded on those systems, so those targets are not
+claimed as tested.

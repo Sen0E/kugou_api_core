@@ -25,14 +25,55 @@
     },
     "search": {
       "method": "GET",
-      "url": "https://gateway.kugou.com/v3/search/song?dfid=fixture-dfid&mid=308741372901437977228425563242293240765&uuid=-&appid=1005&clientver=20489&clienttime=1700000000&token=fixture-token&userid=42&albumhide=0&iscorrection=1&keyword=%E6%B5%B7%E9%98%94+%E5%A4%A9%E7%A9%BA&nocollect=0&page=2&pagesize=20&platform=AndroidFilter&signature=49e09023c40ddbb2524812604a0cf44a",
+      "url": "https://songsearch.kugou.com/song_search_v2?keyword=%E6%B5%B7%E9%98%94+%E5%A4%A9%E7%A9%BA&page=2&pagesize=20&userid=-1&clientver=&platform=WebFilter&filter=2&iscorrection=1&privilege_filter=0",
+      "body_utf8": "",
+      "headers": {
+        "user-agent": "Android15-1070-11083-46-0-DiscoveryDRADProtocol-wifi"
+      }
+    },
+    "login_qr_key": {
+      "method": "GET",
+      "url": "https://login-user.kugou.com/v2/qrcode?dfid=fixture-dfid&mid=308741372901437977228425563242293240765&uuid=-&appid=1001&clientver=20489&clienttime=1700000000&token=fixture-token&userid=42&type=1&plat=4&qrcode_txt=https:%2F%2Fh5.kugou.com%2Fapps%2FloginQRCode%2Fhtml%2Findex.html%3Fappid%3D1005%26&srcappid=2919&signature=0f262de03031c98c3f052277565aedaf",
       "body_utf8": "",
       "headers": {
         "user-agent": "Android15-1070-11083-46-0-DiscoveryDRADProtocol-wifi",
         "dfid": "fixture-dfid",
         "clienttime": "1700000000",
+        "mid": "308741372901437977228425563242293240765"
+      }
+    },
+    "login_qr_check": {
+      "method": "GET",
+      "url": "https://login-user.kugou.com/v2/get_userinfo_qrcode?dfid=fixture-dfid&mid=308741372901437977228425563242293240765&uuid=-&appid=1005&clientver=20489&clienttime=1700000000&token=fixture-token&userid=42&plat=4&srcappid=2919&qrcode=fixture-qr-key&signature=b18b8b7f1fe983c53e33a222f06dc487",
+      "body_utf8": "",
+      "headers": {
+        "user-agent": "Android15-1070-11083-46-0-DiscoveryDRADProtocol-wifi",
+        "dfid": "fixture-dfid",
+        "clienttime": "1700000000",
+        "mid": "308741372901437977228425563242293240765"
+      }
+    },
+    "user_vip_detail": {
+      "method": "GET",
+      "url": "https://kugouvip.kugou.com/v1/get_union_vip?dfid=fixture-dfid&mid=308741372901437977228425563242293240765&uuid=-&appid=1005&clientver=20489&clienttime=1700000000&token=fixture-token&userid=42&busi_type=concept&signature=b81dc724cd1b14271c0876a21630d86d",
+      "body_utf8": "",
+      "headers": {
+        "user-agent": "Android15-1070-11083-46-0-DiscoveryDRADProtocol-wifi",
+        "dfid": "fixture-dfid",
+        "clienttime": "1700000000",
+        "mid": "308741372901437977228425563242293240765"
+      }
+    },
+    "user_playlist": {
+      "method": "POST",
+      "url": "https://gateway.kugou.com/v7/get_all_list?dfid=fixture-dfid&mid=308741372901437977228425563242293240765&uuid=-&appid=1005&clientver=20489&clienttime=1700000000&token=fixture-token&userid=42&plat=1&signature=dda531ac87922e426df7904922211a19",
+      "body_utf8": "{\"userid\":42,\"token\":\"fixture-token\",\"total_ver\":979,\"type\":2,\"page\":2,\"pagesize\":20}",
+      "headers": {
+        "user-agent": "Android15-1070-11083-46-0-DiscoveryDRADProtocol-wifi",
+        "dfid": "fixture-dfid",
+        "clienttime": "1700000000",
         "mid": "308741372901437977228425563242293240765",
-        "x-router": "complexsearch.kugou.com"
+        "x-router": "cloudlist.service.kugou.com"
       }
     },
     "lyric": {
@@ -62,14 +103,55 @@
     },
     "search": {
       "method": "GET",
-      "url": "https://gateway.kugou.com/v3/search/song?dfid=fixture-dfid&mid=308741372901437977228425563242293240765&uuid=-&appid=3116&clientver=11440&clienttime=1700000000&token=fixture-token&userid=42&albumhide=0&iscorrection=1&keyword=%E6%B5%B7%E9%98%94+%E5%A4%A9%E7%A9%BA&nocollect=0&page=2&pagesize=20&platform=AndroidFilter&signature=9ca84e603ba9556ddaed7c6ab1bc13ac",
+      "url": "https://songsearch.kugou.com/song_search_v2?keyword=%E6%B5%B7%E9%98%94+%E5%A4%A9%E7%A9%BA&page=2&pagesize=20&userid=-1&clientver=&platform=WebFilter&filter=2&iscorrection=1&privilege_filter=0",
+      "body_utf8": "",
+      "headers": {
+        "user-agent": "Android15-1070-11083-46-0-DiscoveryDRADProtocol-wifi"
+      }
+    },
+    "login_qr_key": {
+      "method": "GET",
+      "url": "https://login-user.kugou.com/v2/qrcode?dfid=fixture-dfid&mid=308741372901437977228425563242293240765&uuid=-&appid=1001&clientver=11440&clienttime=1700000000&token=fixture-token&userid=42&type=1&plat=4&qrcode_txt=https:%2F%2Fh5.kugou.com%2Fapps%2FloginQRCode%2Fhtml%2Findex.html%3Fappid%3D3116%26&srcappid=2919&signature=2ea833157521f39550f8c0c93e60bdcb",
       "body_utf8": "",
       "headers": {
         "user-agent": "Android15-1070-11083-46-0-DiscoveryDRADProtocol-wifi",
         "dfid": "fixture-dfid",
         "clienttime": "1700000000",
+        "mid": "308741372901437977228425563242293240765"
+      }
+    },
+    "login_qr_check": {
+      "method": "GET",
+      "url": "https://login-user.kugou.com/v2/get_userinfo_qrcode?dfid=fixture-dfid&mid=308741372901437977228425563242293240765&uuid=-&appid=3116&clientver=11440&clienttime=1700000000&token=fixture-token&userid=42&plat=4&srcappid=2919&qrcode=fixture-qr-key&signature=fee81eda8184ca5df4dc7a1ba8d5306c",
+      "body_utf8": "",
+      "headers": {
+        "user-agent": "Android15-1070-11083-46-0-DiscoveryDRADProtocol-wifi",
+        "dfid": "fixture-dfid",
+        "clienttime": "1700000000",
+        "mid": "308741372901437977228425563242293240765"
+      }
+    },
+    "user_vip_detail": {
+      "method": "GET",
+      "url": "https://kugouvip.kugou.com/v1/get_union_vip?dfid=fixture-dfid&mid=308741372901437977228425563242293240765&uuid=-&appid=3116&clientver=11440&clienttime=1700000000&token=fixture-token&userid=42&busi_type=concept&signature=cbadc586e65d668655d430a2321045ee",
+      "body_utf8": "",
+      "headers": {
+        "user-agent": "Android15-1070-11083-46-0-DiscoveryDRADProtocol-wifi",
+        "dfid": "fixture-dfid",
+        "clienttime": "1700000000",
+        "mid": "308741372901437977228425563242293240765"
+      }
+    },
+    "user_playlist": {
+      "method": "POST",
+      "url": "https://gateway.kugou.com/v7/get_all_list?dfid=fixture-dfid&mid=308741372901437977228425563242293240765&uuid=-&appid=3116&clientver=11440&clienttime=1700000000&token=fixture-token&userid=42&plat=1&signature=b489f69cc2d1dd178ea3098784d3bdcf",
+      "body_utf8": "{\"userid\":42,\"token\":\"fixture-token\",\"total_ver\":979,\"type\":2,\"page\":2,\"pagesize\":20}",
+      "headers": {
+        "user-agent": "Android15-1070-11083-46-0-DiscoveryDRADProtocol-wifi",
+        "dfid": "fixture-dfid",
+        "clienttime": "1700000000",
         "mid": "308741372901437977228425563242293240765",
-        "x-router": "complexsearch.kugou.com"
+        "x-router": "cloudlist.service.kugou.com"
       }
     },
     "lyric": {

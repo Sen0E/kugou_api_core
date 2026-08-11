@@ -3,7 +3,8 @@ use std::sync::{Arc, RwLock};
 use serde_json::Value;
 
 use crate::{
-    ApiResponse, ClientConfig, EndpointId, Error, LyricRequest, SearchRequest, Session, endpoints,
+    ApiResponse, ClientConfig, EndpointId, Error, LoginQrCheckRequest, LyricRequest, SearchRequest,
+    Session, UserPlaylistRequest, endpoints,
     protocol::{
         clock::{Clock, SystemClock},
         cookie,
@@ -130,6 +131,7 @@ impl Client {
                     .and_then(Value::as_i64),
                 message: body
                     .get("msg")
+                    .or_else(|| body.get("error_msg"))
                     .or_else(|| body.get("message"))
                     .and_then(Value::as_str)
                     .unwrap_or("upstream request failed")
@@ -137,6 +139,7 @@ impl Client {
                 body: Some(body),
             });
         }
+        self.merge_response_body_session(endpoint, &body);
 
         Ok(ApiResponse {
             upstream_status: response.status,
@@ -175,6 +178,86 @@ impl Client {
     pub async fn server_now(&self) -> Result<ApiResponse<Value>, Error> {
         self.call_raw(EndpointId::ServerNow, serde_json::json!({}))
             .await
+    }
+
+    /// Create a QR login key and QR image payload.
+    ///
+    /// # Errors
+    ///
+    /// Propagates errors from [`Self::call_raw`].
+    pub async fn login_qr_key(&self) -> Result<ApiResponse<Value>, Error> {
+        self.call_raw(EndpointId::LoginQrKey, serde_json::json!({}))
+            .await
+    }
+
+    /// Poll a QR login key. A successful authorization is merged into Session.
+    ///
+    /// # Errors
+    ///
+    /// Propagates errors from [`Self::call_raw`].
+    pub async fn login_qr_check(
+        &self,
+        request: LoginQrCheckRequest,
+    ) -> Result<ApiResponse<Value>, Error> {
+        self.call_raw(EndpointId::LoginQrCheck, request.into_params())
+            .await
+    }
+
+    /// Fetch VIP state for the authenticated Session.
+    ///
+    /// # Errors
+    ///
+    /// Returns an argument error for an anonymous Session and otherwise
+    /// propagates errors from [`Self::call_raw`].
+    pub async fn user_vip_detail(&self) -> Result<ApiResponse<Value>, Error> {
+        self.call_raw(EndpointId::UserVipDetail, serde_json::json!({}))
+            .await
+    }
+
+    /// Fetch created and collected playlists for the authenticated Session.
+    ///
+    /// # Errors
+    ///
+    /// Returns an argument error for an anonymous Session and otherwise
+    /// propagates errors from [`Self::call_raw`].
+    pub async fn user_playlist(
+        &self,
+        request: UserPlaylistRequest,
+    ) -> Result<ApiResponse<Value>, Error> {
+        self.call_raw(EndpointId::UserPlaylist, request.into_params())
+            .await
+    }
+
+    fn merge_response_body_session(&self, endpoint: EndpointId, body: &Value) {
+        if endpoint != EndpointId::LoginQrCheck
+            || body.pointer("/data/status").and_then(Value::as_i64) != Some(4)
+        {
+            return;
+        }
+
+        let token = body
+            .pointer("/data/token")
+            .and_then(Value::as_str)
+            .filter(|value| !value.is_empty());
+        let user_id = body.pointer("/data/userid").and_then(|value| {
+            value
+                .as_u64()
+                .or_else(|| value.as_str().and_then(|value| value.parse().ok()))
+        });
+        if token.is_none() && user_id.is_none() {
+            return;
+        }
+
+        let mut session = self
+            .session
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(token) = token {
+            session.token = Some(token.to_owned());
+        }
+        if let Some(user_id) = user_id {
+            session.user_id = Some(user_id);
+        }
     }
 
     fn merge_response_cookies(&self, set_cookies: &[String]) {

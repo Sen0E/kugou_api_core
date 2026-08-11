@@ -24,6 +24,10 @@ struct Fixture {
 struct EndpointFixtures {
     server_now: RequestFixture,
     search: RequestFixture,
+    login_qr_key: RequestFixture,
+    login_qr_check: RequestFixture,
+    user_vip_detail: RequestFixture,
+    user_playlist: RequestFixture,
     lyric: RequestFixture,
 }
 
@@ -118,6 +122,19 @@ async fn assert_platform_requests(
         )
         .await
         .unwrap();
+    client.login_qr_key().await.unwrap();
+    client
+        .login_qr_check(kugou_api::LoginQrCheckRequest::new("fixture-qr-key"))
+        .await
+        .unwrap();
+    client.user_vip_detail().await.unwrap();
+    client
+        .user_playlist(kugou_api::UserPlaylistRequest {
+            page: 2,
+            page_size: 20,
+        })
+        .await
+        .unwrap();
     client
         .call_raw(
             EndpointId::Lyric,
@@ -135,7 +152,11 @@ async fn assert_platform_requests(
     let requests = transport.take_requests();
     assert_request(&requests[0], &expected.server_now);
     assert_request(&requests[1], &expected.search);
-    assert_request(&requests[2], &expected.lyric);
+    assert_request(&requests[2], &expected.login_qr_key);
+    assert_request(&requests[3], &expected.login_qr_check);
+    assert_request(&requests[4], &expected.user_vip_detail);
+    assert_request(&requests[5], &expected.user_playlist);
+    assert_request(&requests[6], &expected.lyric);
 }
 
 fn assert_request(actual: &PreparedRequest, expected: &RequestFixture) {
@@ -155,7 +176,7 @@ fn assert_request(actual: &PreparedRequest, expected: &RequestFixture) {
 }
 
 #[tokio::test]
-async fn typed_facades_decode_lyrics_and_merge_session_cookies() {
+async fn request_helpers_decode_lyrics_and_merge_session_cookies() {
     let fixture = fixture();
     let protocol: Value =
         serde_json::from_str(include_str!("../../../tests/fixtures/protocol.json")).unwrap();
@@ -192,10 +213,70 @@ async fn typed_facades_decode_lyrics_and_merge_session_cookies() {
 }
 
 #[tokio::test]
+async fn qr_login_merges_authorized_token_and_user_id_into_session() {
+    let fixture = fixture();
+    let transport = Arc::new(MockTransport::with_responses(vec![
+        json_response(&json!({
+            "status": 1,
+            "error_code": 0,
+            "data": { "status": 1 }
+        })),
+        json_response(&json!({
+            "status": 1,
+            "error_code": 0,
+            "data": {
+                "status": 4,
+                "token": "authorized-token",
+                "userid": "987654"
+            }
+        })),
+    ]));
+    let client = client(Platform::Standard, &fixture, transport);
+
+    client
+        .login_qr_check(kugou_api::LoginQrCheckRequest::new("waiting-key"))
+        .await
+        .unwrap();
+    assert_eq!(
+        client.session_snapshot().token.as_deref(),
+        Some("fixture-token")
+    );
+
+    client
+        .login_qr_check(kugou_api::LoginQrCheckRequest::new("authorized-key"))
+        .await
+        .unwrap();
+    let session = client.session_snapshot();
+    assert_eq!(session.token.as_deref(), Some("authorized-token"));
+    assert_eq!(session.user_id, Some(987_654));
+}
+
+#[tokio::test]
+async fn authenticated_user_endpoints_reject_anonymous_sessions_locally() {
+    let mut fixture = fixture();
+    fixture.session.token = None;
+    fixture.session.user_id = None;
+    let transport = Arc::new(MockTransport::default());
+    let client = client(Platform::Standard, &fixture, Arc::clone(&transport));
+
+    assert!(matches!(
+        client.user_vip_detail().await,
+        Err(Error::InvalidArgument { field, .. }) if field == "session.token"
+    ));
+    assert!(matches!(
+        client
+            .user_playlist(kugou_api::UserPlaylistRequest::default())
+            .await,
+        Err(Error::InvalidArgument { field, .. }) if field == "session.token"
+    ));
+    assert!(transport.take_requests().is_empty());
+}
+
+#[tokio::test]
 async fn maps_upstream_and_verification_failures() {
     let fixture = fixture();
     let transport = Arc::new(MockTransport::with_responses(vec![
-        json_response(&json!({ "status": 0, "error_code": 123, "msg": "rejected" })),
+        json_response(&json!({ "status": 1, "error_code": 152, "error_msg": "Parameter Error" })),
         TransportResponse {
             status: 200,
             body: br#"{"status":0,"msg":"verify"}"#.to_vec(),
@@ -213,9 +294,10 @@ async fn maps_upstream_and_verification_failures() {
     assert!(matches!(
         client.server_now().await,
         Err(Error::Upstream {
-            code: Some(123),
+            code: Some(152),
+            message,
             ..
-        })
+        }) if message == "Parameter Error"
     ));
     assert!(matches!(
         client.server_now().await,
@@ -233,6 +315,22 @@ async fn maps_upstream_and_verification_failures() {
 #[test]
 fn endpoint_registry_rejects_arbitrary_names() {
     assert_eq!(EndpointId::from_str("search").unwrap(), EndpointId::Search);
+    assert_eq!(
+        EndpointId::from_str("login_qr_key").unwrap(),
+        EndpointId::LoginQrKey
+    );
+    assert_eq!(
+        EndpointId::from_str("login_qr_check").unwrap(),
+        EndpointId::LoginQrCheck
+    );
+    assert_eq!(
+        EndpointId::from_str("user_vip_detail").unwrap(),
+        EndpointId::UserVipDetail
+    );
+    assert_eq!(
+        EndpointId::from_str("user_playlist").unwrap(),
+        EndpointId::UserPlaylist
+    );
     assert!(matches!(
         EndpointId::from_str("https://example.com"),
         Err(Error::UnsupportedEndpoint { .. })
