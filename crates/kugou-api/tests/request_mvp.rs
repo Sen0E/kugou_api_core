@@ -5,9 +5,16 @@ use std::{
 };
 
 use async_trait::async_trait;
+use base64::Engine as _;
 use kugou_api::{
-    Client, ClientConfig, EndpointId, Error, LyricRequest, Method, Platform, PreparedRequest,
-    SearchRequest, Session, Transport, TransportResponse, protocol::clock::FixedClock,
+    CaptchaSentRequest, Client, ClientConfig, EndpointId, Error, LoginCellphoneRequest,
+    LyricRequest, Method, Platform, PreparedRequest, SearchRequest, Session, Transport,
+    TransportResponse,
+    protocol::{
+        clock::FixedClock,
+        crypto::{login_aes_encrypt, playlist_aes_encrypt},
+        device::FixedRandom,
+    },
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -269,7 +276,106 @@ async fn authenticated_user_endpoints_reject_anonymous_sessions_locally() {
             .await,
         Err(Error::InvalidArgument { field, .. }) if field == "session.token"
     ));
+    assert!(matches!(
+        client.login_token().await,
+        Err(Error::InvalidArgument { field, .. }) if field == "session.token"
+    ));
+    assert!(matches!(
+        client.login_device().await,
+        Err(Error::InvalidArgument { field, .. }) if field == "session.token"
+    ));
+    assert!(matches!(
+        client.user_detail().await,
+        Err(Error::InvalidArgument { field, .. }) if field == "session.token"
+    ));
     assert!(transport.take_requests().is_empty());
+}
+
+#[tokio::test]
+async fn authentication_batch_encrypts_requests_and_updates_session() {
+    let fixture = fixture();
+    let temporary_key = "1111111111111111";
+    let phone_secrets = login_aes_encrypt(
+        br#"{"token":"phone-token","userid":314,"vip_token":"vip"}"#,
+        temporary_key,
+    )
+    .unwrap();
+    let refresh_secrets = login_aes_encrypt(
+        br#"{"token":"refreshed-token","userid":314,"t1":"next-t1"}"#,
+        temporary_key,
+    )
+    .unwrap();
+    let registered = playlist_aes_encrypt(
+        br#"{"status":1,"data":{"dfid":"registered-dfid"}}"#,
+        "111111",
+    )
+    .unwrap();
+    let transport = Arc::new(MockTransport::with_responses(vec![
+        json_response(&json!({ "status": 1 })),
+        json_response(&json!({
+            "status": 1,
+            "data": { "secu_params": phone_secrets, "t1": "phone-t1" }
+        })),
+        json_response(&json!({
+            "status": 1,
+            "data": { "secu_params": refresh_secrets }
+        })),
+        json_response(&json!({ "status": 1, "data": [] })),
+        json_response(&json!({ "status": 1, "data": { "nickname": "fixture" } })),
+        TransportResponse {
+            status: 200,
+            body: base64::engine::general_purpose::STANDARD
+                .decode(registered)
+                .unwrap(),
+            ..TransportResponse::default()
+        },
+    ]));
+    let client = Client::with_transport_clock_and_random(
+        ClientConfig::default(),
+        fixture.session,
+        Arc::clone(&transport) as Arc<dyn Transport>,
+        Arc::new(FixedClock::from_millis(1_700_000_000_123)),
+        Arc::new(FixedRandom::new(vec![0]).unwrap()),
+    );
+
+    client
+        .captcha_sent(CaptchaSentRequest::new("13800138000"))
+        .await
+        .unwrap();
+    let phone = client
+        .login_cellphone(LoginCellphoneRequest::new("13800138000", "123456"))
+        .await
+        .unwrap();
+    assert_eq!(phone.body["data"]["token"], "phone-token");
+    client.login_token().await.unwrap();
+    client.login_device().await.unwrap();
+    client.user_detail().await.unwrap();
+    client
+        .register_dev(json!({ "brand": "TestBrand" }))
+        .await
+        .unwrap();
+
+    let session = client.session_snapshot();
+    assert_eq!(session.token.as_deref(), Some("refreshed-token"));
+    assert_eq!(session.user_id, Some(314));
+    assert_eq!(session.dfid.as_deref(), Some("registered-dfid"));
+    assert_eq!(
+        session.extra_cookies.get("t1").map(String::as_str),
+        Some("next-t1")
+    );
+
+    let requests = transport.take_requests();
+    assert!(requests[0].url.contains("/v7/send_mobile_code"));
+    assert!(requests[1].url.contains("/v7/login_by_verifycode"));
+    assert_eq!(
+        serde_json::from_slice::<Value>(&requests[1].body).unwrap()["mobile"],
+        "13*****0"
+    );
+    assert!(requests[2].url.contains("/v5/login_by_token"));
+    assert!(requests[3].url.contains("/v2/get_dev"));
+    assert!(requests[4].url.contains("/v3/get_my_info"));
+    assert_eq!(requests[5].body.len() % 4, 0);
+    assert!(requests[5].url.contains("/risk/v2/r_register_dev"));
 }
 
 #[tokio::test]
@@ -331,6 +437,16 @@ fn endpoint_registry_rejects_arbitrary_names() {
         EndpointId::from_str("user_playlist").unwrap(),
         EndpointId::UserPlaylist
     );
+    for endpoint in [
+        "register_dev",
+        "captcha_sent",
+        "login_cellphone",
+        "login_token",
+        "login_device",
+        "user_detail",
+    ] {
+        assert_eq!(EndpointId::from_str(endpoint).unwrap().as_str(), endpoint);
+    }
     assert!(matches!(
         EndpointId::from_str("https://example.com"),
         Err(Error::UnsupportedEndpoint { .. })

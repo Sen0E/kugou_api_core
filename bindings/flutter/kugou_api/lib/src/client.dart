@@ -122,6 +122,35 @@ final class KugouClient {
     return callRaw(KugouEndpoint.loginQrCheck, <String, Object?>{'key': key});
   }
 
+  Future<KugouResponse> registerDev({
+    Map<String, Object?> device = const <String, Object?>{},
+  }) {
+    return callRaw(KugouEndpoint.registerDev, device);
+  }
+
+  /// Requests an actual SMS from the upstream service.
+  Future<KugouResponse> captchaSent({required String mobile}) {
+    return callRaw(KugouEndpoint.captchaSent, <String, Object?>{
+      'mobile': mobile,
+    });
+  }
+
+  Future<KugouResponse> loginCellphone({
+    required String mobile,
+    required String code,
+  }) {
+    return callRaw(KugouEndpoint.loginCellphone, <String, Object?>{
+      'mobile': mobile,
+      'code': code,
+    });
+  }
+
+  Future<KugouResponse> loginToken() => callRaw(KugouEndpoint.loginToken);
+
+  Future<KugouResponse> loginDevice() => callRaw(KugouEndpoint.loginDevice);
+
+  Future<KugouResponse> userDetail() => callRaw(KugouEndpoint.userDetail);
+
   Future<KugouResponse> userVipDetail() {
     return callRaw(KugouEndpoint.userVipDetail);
   }

@@ -1,4 +1,5 @@
 use aes::{Aes128, Aes192, Aes256};
+use base64::Engine as _;
 use cbc::cipher::{BlockDecryptMut, BlockEncryptMut, KeyIvInit, block_padding::Pkcs7};
 use cbc::{Decryptor, Encryptor};
 use rand_core::CryptoRngCore;
@@ -88,6 +89,51 @@ pub fn aes_cbc_encrypt_hex(data: &[u8], key: &str, iv: &str) -> Result<String, E
 pub fn aes_cbc_decrypt_hex(data: &str, key: &str, iv: &str) -> Result<Vec<u8>, Error> {
     let bytes = hex::decode(data).map_err(|_| crypto_error("hex decode"))?;
     aes_cbc_decrypt(&bytes, key, iv)
+}
+
+/// Encrypt with the temporary-key convention used by login endpoints.
+///
+/// The temporary key is MD5-expanded to an AES-256 key and its final sixteen
+/// characters are used as the IV. The ciphertext is lowercase hexadecimal.
+///
+/// # Errors
+///
+/// Returns [`Error::Crypto`] if AES encryption fails.
+pub fn login_aes_encrypt(data: &[u8], temporary_key: &str) -> Result<String, Error> {
+    let key = md5_hex(temporary_key.as_bytes());
+    aes_cbc_encrypt_hex(data, &key, &key[16..])
+}
+
+/// Decrypt the temporary-key format used by successful login responses.
+///
+/// # Errors
+///
+/// Returns [`Error::Crypto`] for malformed ciphertext or invalid padding.
+pub fn login_aes_decrypt(data: &str, temporary_key: &str) -> Result<Vec<u8>, Error> {
+    let key = md5_hex(temporary_key.as_bytes());
+    aes_cbc_decrypt_hex(data, &key, &key[16..])
+}
+
+/// Encrypt the base64 body format shared by device registration and playlist
+/// mutation endpoints.
+///
+/// # Errors
+///
+/// Returns [`Error::Crypto`] if AES encryption fails.
+pub fn playlist_aes_encrypt(data: &[u8], temporary_key: &str) -> Result<String, Error> {
+    let digest = md5_hex(temporary_key.as_bytes());
+    let encrypted = aes_cbc_encrypt(data, &digest[..16], &digest[16..])?;
+    Ok(base64::engine::general_purpose::STANDARD.encode(encrypted))
+}
+
+/// Decrypt a raw ciphertext response in the playlist/device format.
+///
+/// # Errors
+///
+/// Returns [`Error::Crypto`] for malformed ciphertext or invalid padding.
+pub fn playlist_aes_decrypt(data: &[u8], temporary_key: &str) -> Result<Vec<u8>, Error> {
+    let digest = md5_hex(temporary_key.as_bytes());
+    aes_cbc_decrypt(data, &digest[..16], &digest[16..])
 }
 
 /// Apply the reference implementation's raw RSA operation.

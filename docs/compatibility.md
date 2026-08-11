@@ -30,16 +30,23 @@ device, or production service data.
 | `lyric` | standard + lite | base64 LRC and KRC | no | parity-tested |
 | `login_qr_key` | standard + lite Web signature | raw JSON/QR image | Linux | live-tested |
 | `login_qr_check` | standard + lite Web signature | raw JSON/session merge | Linux waiting state | parity + live-tested |
+| `register_dev` | standard + lite encrypted body | binary AES response/dfid merge | no | offline lifecycle-tested |
+| `captcha_sent` | standard + lite Android signature | raw JSON/errors | no (sends SMS) | offline-tested |
+| `login_cellphone` | standard + lite AES/RSA | secu_params decrypt/session merge | no credentials in CI | offline lifecycle-tested |
+| `login_token` | standard + lite AES/RSA | secu_params decrypt/session merge | no credentials in CI | offline lifecycle-tested |
+| `login_device` | standard + lite AES/RSA | raw JSON/errors | no credentials in CI | offline-tested |
+| `user_detail` | standard + lite raw RSA | raw JSON/errors | no credentials in CI | offline-tested |
 | `user_vip_detail` | standard + lite | raw JSON/errors | no credentials in CI | parity-tested |
 | `user_playlist` | standard + lite | raw JSON/errors | no credentials in CI | parity-tested |
 
-All seven endpoints have offline request coverage. Linux live tests confirmed
+All thirteen endpoints have offline request coverage. Linux live tests confirmed
 that `server_now` and the Web song search are anonymously reachable. The
 reference project's Android `/v3/search/song` route now requires authentication,
 so the public API intentionally uses KuGou's anonymous `song_search_v2` endpoint
 instead. QR key generation and waiting-state polling are live-tested; successful
-authorization is covered offline without storing account credentials. Lyric
-still needs live integration coverage. See
+authorization and the encrypted SMS/token login response lifecycle are covered
+offline without storing account credentials. SMS sending and authenticated
+calls are intentionally not performed in CI. Lyric still needs live integration coverage. See
 [`endpoint-inventory.md`](endpoint-inventory.md) for the remaining migration.
 
 ## Bindings

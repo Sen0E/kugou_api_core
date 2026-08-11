@@ -58,13 +58,15 @@ impl Transport for ReqwestTransport {
             Method::Get => self.inner.get(&request.url),
             Method::Post => self.inner.post(&request.url),
         };
+        let has_content_type = request.headers.contains_key("content-type");
         for (name, value) in request.headers {
             builder = builder.header(name, value);
         }
         if !request.body.is_empty() {
-            builder = builder
-                .header(reqwest::header::CONTENT_TYPE, "application/json")
-                .body(request.body);
+            if !has_content_type {
+                builder = builder.header(reqwest::header::CONTENT_TYPE, "application/json");
+            }
+            builder = builder.body(request.body);
         }
         let response = builder
             .send()

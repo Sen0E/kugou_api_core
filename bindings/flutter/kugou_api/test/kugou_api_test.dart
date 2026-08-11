@@ -64,6 +64,39 @@ void main() {
             .having((error) => error.kind, 'kind', 'invalid_argument'),
       ),
     );
+
+    await expectLater(
+      client.captchaSent(mobile: '123'),
+      throwsA(isA<KugouApiException>().having(
+        (error) => error.kind,
+        'kind',
+        'invalid_argument',
+      )),
+    );
+
+    await expectLater(
+      client.loginCellphone(mobile: '13800138000', code: ''),
+      throwsA(isA<KugouApiException>().having(
+        (error) => error.kind,
+        'kind',
+        'invalid_argument',
+      )),
+    );
+
+    for (final call in <Future<KugouResponse> Function()>[
+      client.loginToken,
+      client.loginDevice,
+      client.userDetail,
+    ]) {
+      await expectLater(
+        call(),
+        throwsA(isA<KugouApiException>().having(
+          (error) => error.kind,
+          'kind',
+          'invalid_argument',
+        )),
+      );
+    }
   });
 
   test('closed clients reject new work', () async {

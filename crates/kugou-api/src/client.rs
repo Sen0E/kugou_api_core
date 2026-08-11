@@ -3,12 +3,12 @@ use std::sync::{Arc, RwLock};
 use serde_json::Value;
 
 use crate::{
-    ApiResponse, ClientConfig, EndpointId, Error, LoginQrCheckRequest, LyricRequest, SearchRequest,
-    Session, UserPlaylistRequest, endpoints,
+    ApiResponse, CaptchaSentRequest, ClientConfig, EndpointId, Error, LoginCellphoneRequest,
+    LoginQrCheckRequest, LyricRequest, SearchRequest, Session, UserPlaylistRequest, endpoints,
     protocol::{
         clock::{Clock, SystemClock},
         cookie,
-        device::SystemRandom,
+        device::{RandomSource, SystemRandom},
     },
     transport::{ReqwestTransport, Transport},
 };
@@ -19,6 +19,7 @@ pub struct Client {
     session: Arc<RwLock<Session>>,
     transport: Arc<dyn Transport>,
     clock: Arc<dyn Clock>,
+    random: Arc<dyn RandomSource>,
 }
 
 impl Client {
@@ -34,11 +35,12 @@ impl Client {
             Some(session) => session,
             None => Session::generate(&SystemRandom)?,
         };
-        Ok(Self::with_transport_and_clock(
+        Ok(Self::with_transport_clock_and_random(
             config,
             session,
             transport,
             Arc::new(SystemClock),
+            Arc::new(SystemRandom),
         ))
     }
 
@@ -51,11 +53,30 @@ impl Client {
         transport: Arc<dyn Transport>,
         clock: Arc<dyn Clock>,
     ) -> Self {
+        Self::with_transport_clock_and_random(
+            config,
+            session,
+            transport,
+            clock,
+            Arc::new(SystemRandom),
+        )
+    }
+
+    /// Construct a fully deterministic client for protocol fixture tests.
+    #[must_use]
+    pub fn with_transport_clock_and_random(
+        config: ClientConfig,
+        session: Session,
+        transport: Arc<dyn Transport>,
+        clock: Arc<dyn Clock>,
+        random: Arc<dyn RandomSource>,
+    ) -> Self {
         Self {
             config,
             session: Arc::new(RwLock::new(session)),
             transport,
             clock,
+            random,
         }
     }
 
@@ -88,13 +109,13 @@ impl Client {
             &self.config,
             &session,
             self.clock.as_ref(),
+            self.random.as_ref(),
         )?;
         let response = self.transport.execute(endpoint_request.prepared).await?;
         self.merge_response_cookies(&response.set_cookies);
 
-        let decoded = serde_json::from_slice::<Value>(&response.body);
         if !(200..300).contains(&response.status) {
-            let body = decoded.unwrap_or_else(|_| {
+            let body = serde_json::from_slice::<Value>(&response.body).unwrap_or_else(|_| {
                 Value::String(String::from_utf8_lossy(&response.body).into_owned())
             });
             return Err(Error::Upstream {
@@ -103,7 +124,8 @@ impl Client {
                 body: Some(body),
             });
         }
-        let mut body = decoded.map_err(|_| Error::Decode)?;
+        let mut body =
+            endpoints::decode_response(&endpoint_request.response_transform, &response.body)?;
         if endpoint == EndpointId::Lyric {
             endpoints::postprocess_lyric(
                 &mut body,
@@ -203,6 +225,71 @@ impl Client {
             .await
     }
 
+    /// Register the current device fingerprint and merge a returned `dfid`.
+    ///
+    /// # Errors
+    ///
+    /// Propagates request preparation, transport, crypto, and upstream errors.
+    pub async fn register_dev(&self, overrides: Value) -> Result<ApiResponse<Value>, Error> {
+        self.call_raw(EndpointId::RegisterDev, overrides).await
+    }
+
+    /// Request an SMS verification code. This performs a real upstream send.
+    ///
+    /// # Errors
+    ///
+    /// Rejects invalid mobile numbers and propagates transport/upstream errors.
+    pub async fn captcha_sent(
+        &self,
+        request: CaptchaSentRequest,
+    ) -> Result<ApiResponse<Value>, Error> {
+        self.call_raw(EndpointId::CaptchaSent, request.into_params())
+            .await
+    }
+
+    /// Log in with a mobile number and SMS verification code.
+    ///
+    /// # Errors
+    ///
+    /// Propagates validation, crypto, transport, and upstream errors.
+    pub async fn login_cellphone(
+        &self,
+        request: LoginCellphoneRequest,
+    ) -> Result<ApiResponse<Value>, Error> {
+        self.call_raw(EndpointId::LoginCellphone, request.into_params())
+            .await
+    }
+
+    /// Refresh the authenticated Session with its current token.
+    ///
+    /// # Errors
+    ///
+    /// Rejects anonymous Sessions and propagates crypto/transport errors.
+    pub async fn login_token(&self) -> Result<ApiResponse<Value>, Error> {
+        self.call_raw(EndpointId::LoginToken, serde_json::json!({}))
+            .await
+    }
+
+    /// List devices associated with the authenticated account.
+    ///
+    /// # Errors
+    ///
+    /// Rejects anonymous Sessions and propagates crypto/transport errors.
+    pub async fn login_device(&self) -> Result<ApiResponse<Value>, Error> {
+        self.call_raw(EndpointId::LoginDevice, serde_json::json!({}))
+            .await
+    }
+
+    /// Fetch the authenticated user's profile.
+    ///
+    /// # Errors
+    ///
+    /// Rejects anonymous Sessions and propagates crypto/transport errors.
+    pub async fn user_detail(&self) -> Result<ApiResponse<Value>, Error> {
+        self.call_raw(EndpointId::UserDetail, serde_json::json!({}))
+            .await
+    }
+
     /// Fetch VIP state for the authenticated Session.
     ///
     /// # Errors
@@ -229,9 +316,16 @@ impl Client {
     }
 
     fn merge_response_body_session(&self, endpoint: EndpointId, body: &Value) {
-        if endpoint != EndpointId::LoginQrCheck
-            || body.pointer("/data/status").and_then(Value::as_i64) != Some(4)
-        {
+        let should_merge = match endpoint {
+            EndpointId::LoginQrCheck => {
+                body.pointer("/data/status").and_then(Value::as_i64) == Some(4)
+            }
+            EndpointId::LoginCellphone | EndpointId::LoginToken | EndpointId::RegisterDev => {
+                body.get("status").and_then(Value::as_i64) == Some(1)
+            }
+            _ => false,
+        };
+        if !should_merge {
             return;
         }
 
@@ -244,7 +338,11 @@ impl Client {
                 .as_u64()
                 .or_else(|| value.as_str().and_then(|value| value.parse().ok()))
         });
-        if token.is_none() && user_id.is_none() {
+        let dfid = body
+            .pointer("/data/dfid")
+            .and_then(Value::as_str)
+            .filter(|value| !value.is_empty());
+        if token.is_none() && user_id.is_none() && dfid.is_none() {
             return;
         }
 
@@ -257,6 +355,17 @@ impl Client {
         }
         if let Some(user_id) = user_id {
             session.user_id = Some(user_id);
+        }
+        if let Some(dfid) = dfid {
+            session.dfid = Some(dfid.to_owned());
+        }
+        for key in ["t1", "vip_type", "vip_token"] {
+            if let Some(value) = body.pointer(&format!("/data/{key}")) {
+                let value = value
+                    .as_str()
+                    .map_or_else(|| value.to_string(), ToOwned::to_owned);
+                session.extra_cookies.insert(key.into(), value);
+            }
         }
     }
 

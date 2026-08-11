@@ -9,6 +9,12 @@ enum KugouEndpoint {
   lyric('lyric'),
   loginQrKey('login_qr_key'),
   loginQrCheck('login_qr_check'),
+  registerDev('register_dev'),
+  captchaSent('captcha_sent'),
+  loginCellphone('login_cellphone'),
+  loginToken('login_token'),
+  loginDevice('login_device'),
+  userDetail('user_detail'),
   userVipDetail('user_vip_detail'),
   userPlaylist('user_playlist');
 

@@ -48,8 +48,9 @@ contains both the result future and `cancel()`.
 
 Only the compile-time `KugouEndpoint` values can be called. The package does
 not accept arbitrary URLs. Online availability is not covered by the default
-tests; currently registered endpoints are `server_now`, `search`, `lyric`,
-`login_qr_key`, `login_qr_check`, `user_vip_detail`, and `user_playlist`.
+tests; currently registered endpoints also include `register_dev`,
+`captcha_sent`, `login_cellphone`, `login_token`, `login_device`, `user_detail`,
+`user_vip_detail`, and `user_playlist`.
 
 QR login keeps credentials out of application request parameters:
 
@@ -69,6 +70,22 @@ if (state.intAt(const ['data', 'status']) == 4) {
 QR states are `0` expired, `1` waiting, `2` awaiting confirmation, and `4`
 authorized. Do not print the successful response or exported Session because it
 contains credentials.
+
+SMS login and authenticated profile calls use the same Client instance:
+
+```dart
+await client.registerDev();
+await client.captchaSent(mobile: '13800138000'); // Sends a real SMS.
+await client.loginCellphone(mobile: '13800138000', code: '123456');
+
+final profile = await client.userDetail();
+final devices = await client.loginDevice();
+await client.loginToken(); // Refreshes and replaces Session credentials.
+```
+
+Encrypted login fields are decrypted inside Rust. Successful token/user ID,
+device `dfid`, and related login cookies are merged into `exportSession()`;
+applications do not need to parse or maintain those values manually.
 
 ## Development
 

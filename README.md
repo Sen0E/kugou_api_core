@@ -143,6 +143,12 @@ async fn raw_search() -> Result<(), kugou_api::Error> {
 - `EndpointId::Lyric` / `"lyric"`
 - `EndpointId::LoginQrKey` / `"login_qr_key"`
 - `EndpointId::LoginQrCheck` / `"login_qr_check"`
+- `EndpointId::RegisterDev` / `"register_dev"`
+- `EndpointId::CaptchaSent` / `"captcha_sent"`
+- `EndpointId::LoginCellphone` / `"login_cellphone"`
+- `EndpointId::LoginToken` / `"login_token"`
+- `EndpointId::LoginDevice` / `"login_device"`
+- `EndpointId::UserDetail` / `"user_detail"`
 - `EndpointId::UserVipDetail` / `"user_vip_detail"`
 - `EndpointId::UserPlaylist` / `"user_playlist"`
 
@@ -172,6 +178,12 @@ fn restore_lite_client(saved_session: Session) -> Result<Session, kugou_api::Err
 `data.status == 4` 时，token 和 userid 会自动写入当前 Client Session。
 此后可直接调用 `client.user_vip_detail()` 或
 `client.user_playlist(UserPlaylistRequest::default())`，无需再次传递凭据。
+
+手机号链路先调用 `captcha_sent` 发送验证码，再调用 `login_cellphone`。
+成功响应中的加密 `secu_params` 会由核心解密，token、userid、t1 与 VIP
+字段会自动合并进 Session。已有登录态可使用 `login_token()` 刷新，随后
+直接调用 `user_detail()`、`login_device()` 等认证接口。`register_dev` 会
+保存服务端返回的 `dfid`。发送短信是真实的外部操作，默认测试不会调用它。
 
 库不负责持久化凭据。移动端宿主应使用 Android Keystore、iOS Keychain 或等价安全存储，不要把 Session 写入普通日志或明文配置。
 
